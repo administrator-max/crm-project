@@ -1,369 +1,583 @@
 /* ============================================================
-   Gunung Prisma CRM — app.js
-   All frontend logic: API fetching, rendering, charts, forms
+   Gunung Prisma CRM — app.js  (clean rebuild)
    ============================================================ */
 
-// ─── UTILS ───────────────────────────────────────────────────
-
-const fmtRp = v => {
-  if (v >= 1e12) return 'Rp ' + (v/1e12).toFixed(2) + 'T';
-  if (v >= 1e9)  return 'Rp ' + (v/1e9).toFixed(2) + 'B';
-  if (v >= 1e6)  return 'Rp ' + (v/1e6).toFixed(1) + 'M';
-  return 'Rp ' + Math.round(v).toLocaleString('id-ID');
-};
-const fmtN = v => Math.round(v).toLocaleString('id-ID');
-const fmtP = v => (parseFloat(v)*100).toFixed(1) + '%';
-const fmtDate = d => d ? d.substring(0,10) : '—';
-
-let _charts = {};
-function destroyChart(id) {
-  if (_charts[id]) { _charts[id].destroy(); delete _charts[id]; }
+// ─── FORMAT HELPERS ──────────────────────────────────────────
+function fmtRp(v) {
+  const n = parseFloat(v) || 0;
+  if (n >= 1e12) return 'Rp ' + (n/1e12).toFixed(2) + 'T';
+  if (n >= 1e9)  return 'Rp ' + (n/1e9).toFixed(2)  + 'B';
+  if (n >= 1e6)  return 'Rp ' + (n/1e6).toFixed(1)  + 'M';
+  return 'Rp ' + Math.round(n).toLocaleString('id-ID');
 }
+function fmtN(v) { return (Math.round(parseFloat(v) || 0)).toLocaleString('id-ID'); }
+function fmtPct(v) { return ((parseFloat(v) || 0) * 100).toFixed(1) + '%'; }
+function fmtDate(v) { return v ? String(v).substring(0, 10) : '—'; }
 
-const CHART_FONT = { family: 'DM Sans', size: 11 };
-const CHART_TT   = { backgroundColor:'#0D1B2A', titleFont:{family:'Sora',size:12}, bodyFont:CHART_FONT, padding:10, cornerRadius:8 };
-const PAL        = ['#0B3D6B','#1A5AA0','#1A7F7A','#2AA9A3','#E8A020','#D4890A','#6B8EBE','#8EB4D8','#A0C4E0'];
+// ─── DOM HELPERS ─────────────────────────────────────────────
+function $(id)        { return document.getElementById(id); }
+function txt(id, val) { const el = $(id); if (el) el.textContent = val; }
+function htm(id, val) { const el = $(id); if (el) el.innerHTML  = val;  }
 
-function showToast(msg, type='success') {
-  const wrap = document.getElementById('toastContainer');
+// ─── TOAST ───────────────────────────────────────────────────
+function showToast(msg, type) {
   const el = document.createElement('div');
-  el.className = `toast ${type}`;
+  el.className = 'toast ' + (type || 'success');
   el.textContent = msg;
-  wrap.appendChild(el);
+  $('toastContainer').appendChild(el);
   setTimeout(() => el.remove(), 3500);
 }
 
-function loader(id) {
-  document.getElementById(id).innerHTML = '<div class="loader-wrap"><div class="loader"></div></div>';
+// ─── ERROR RENDERER ──────────────────────────────────────────
+function renderError(e, section) {
+  const msg = (e && e.message) ? e.message : String(e);
+  return '<div style="padding:32px;text-align:center;">'
+    + '<div style="font-size:32px;margin-bottom:8px;">⚠️</div>'
+    + '<div style="font-size:14px;font-weight:700;color:#C8392B;margin-bottom:8px;">Failed to load ' + section + '</div>'
+    + '<code style="display:block;font-size:11px;background:#EEF2F8;padding:8px 12px;border-radius:6px;max-width:500px;margin:0 auto;word-break:break-word;">' + msg + '</code>'
+    + '<div style="font-size:11px;color:#8EA0B8;margin-top:10px;">Check the browser console (F12) for the full error.</div>'
+    + '</div>';
 }
 
+// ─── CHART HELPERS ───────────────────────────────────────────
+const _charts = {};
+function destroyChart(id) {
+  if (_charts[id]) { _charts[id].destroy(); delete _charts[id]; }
+}
+const CF = { family: 'DM Sans', size: 11 };
+const TT = { backgroundColor: '#0D1B2A', titleFont: { family: 'Sora', size: 12 }, bodyFont: CF, padding: 10, cornerRadius: 8 };
+const PAL = ['#0B3D6B','#1A5AA0','#1A7F7A','#2AA9A3','#E8A020','#D4890A','#6B8EBE','#8EB4D8','#A0C4E0','#B8D4E8'];
+
 // ─── PAGE NAVIGATION ─────────────────────────────────────────
+const PAGE_LOADERS = { p1: loadP1, p2: loadP2, p3: loadP3, p4: loadP4, p5: loadP5, px: loadPX };
 
 function showPage(id) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.tab').forEach(t  => t.classList.remove('active'));
-  document.getElementById('page-' + id).classList.add('active');
-  document.getElementById('tab-'  + id).classList.add('active');
-  PAGE_LOADERS[id]?.();
+  const page = $('page-' + id);
+  const tab  = $('tab-'  + id);
+  if (page) page.classList.add('active');
+  if (tab)  tab.classList.add('active');
+  if (PAGE_LOADERS[id]) PAGE_LOADERS[id]();
 }
 
-const PAGE_LOADERS = {
-  p1: loadP1,
-  p2: loadP2,
-  p3: loadP3,
-  p4: loadP4,
-  p5: loadP5,
-  px: loadPX,
-};
+// ─── API FETCH WRAPPER ───────────────────────────────────────
+async function api(url) {
+  const r = await fetch(url);
+  if (!r.ok) {
+    const body = await r.text();
+    throw new Error(url + ' returned ' + r.status + ': ' + body.substring(0, 100));
+  }
+  return r.json();
+}
 
-// ─── P1: MARKET BLUEPRINT ────────────────────────────────────
-
+// ═══════════════════════════════════════════════════════════════
+// P1 — MARKET BLUEPRINT
+// ═══════════════════════════════════════════════════════════════
 async function loadP1() {
   try {
-    const [overview, trading, mfr, stockists, he] = await Promise.all([
-      fetch('/api/market/overview').then(r=>r.json()),
-      fetch('/api/market/trading').then(r=>r.json()),
-      fetch('/api/market/manufacturers').then(r=>r.json()),
-      fetch('/api/market/stockists').then(r=>r.json()),
-      fetch('/api/market/heavy-equipment').then(r=>r.json()),
+    const [overview, trading, mfr, stockists, he, projOwners] = await Promise.all([
+      api('/api/market/overview'),
+      api('/api/market/trading'),
+      api('/api/market/manufacturers'),
+      api('/api/market/stockists'),
+      api('/api/market/heavy-equipment'),
+      api('/api/market/project-owners'),
     ]);
 
-    // Metric cards
-    const totalMfr = overview.globalMfr + overview.chinaMfr;
-    document.getElementById('mc-global-mfr').textContent = totalMfr;
-    document.getElementById('mc-trading-offices').textContent = trading.length;
-    document.getElementById('mc-trading-vol').textContent = 'Total volume: ' + fmtN(overview.tradingTotal) + ' MT';
-    document.getElementById('mc-stockist-counts').textContent = `${overview.stockOEM.count} / ${overview.stockFab.count} / ${overview.stockDist.count}`;
-    document.getElementById('mc-stockist-sub').textContent = `OEM ${fmtN(overview.stockOEM.vol)} · Fab ${fmtN(overview.stockFab.vol)} · Distr ${fmtN(overview.stockDist.vol)} MT`;
-    document.getElementById('mc-he-ow').textContent = fmtN(overview.heOW) + ' MT';
-    document.getElementById('mc-he-wrp').textContent = 'WRP Est. 8% = ' + fmtN(overview.heOW * 0.08) + ' MT/yr';
+    txt('mc-global-mfr',      overview.globalMfr);
+    txt('mc-china-mfr',       overview.chinaMfr);
+    txt('mc-trading-offices', trading.length);
+    txt('mc-trading-vol',     fmtN(overview.tradingTotal) + ' MT total vol.');
+    txt('mc-stockist-counts', overview.stockOEM.count + ' / ' + overview.stockFab.count + ' / ' + overview.stockDist.count);
+    txt('mc-stockist-sub',    fmtN(overview.stockOEM.vol) + ' · ' + fmtN(overview.stockFab.vol) + ' · ' + fmtN(overview.stockDist.vol) + ' MT');
+    txt('mc-he-count',        he.length);
+    txt('mc-he-ow',           'OW ' + fmtN(overview.heOW) + ' MT');
+    txt('mc-project-owners',  projOwners.length);
 
     // Trading bars
-    const maxVol = Math.max(...trading.map(t => parseFloat(t.annual_volume_mt)));
-    document.getElementById('tradingBars').innerHTML = trading.map(d => `
-      <div class="mi">
-        <div class="ml" title="${d.company_name}">${d.company_name}</div>
-        <div class="mbw"><div class="mb" style="width:${(d.annual_volume_mt/maxVol*100).toFixed(1)}%;background:${d.color_hex};">
-          <span class="mbv">${fmtN(d.annual_volume_mt)}</span>
-        </div></div>
-        <div class="mp">${(parseFloat(d.market_share_pct)*100).toFixed(1)}%</div>
-      </div>
-    `).join('');
+    if (trading.length) {
+      const max = Math.max(...trading.map(d => +d.annual_volume_mt));
+      htm('tradingBars', trading.map(d =>
+        '<div class="mi">'
+        + '<div class="ml" title="' + d.company_name + '">' + d.company_name + '</div>'
+        + '<div class="mbw"><div class="mb" style="width:' + (+d.annual_volume_mt/max*100).toFixed(1) + '%;background:' + d.color_hex + ';">'
+        + '<span class="mbv">' + fmtN(d.annual_volume_mt) + '</span></div></div>'
+        + '<div class="mp">' + (+d.market_share_pct*100).toFixed(1) + '%</div>'
+        + '</div>'
+      ).join(''));
+    }
 
-    // Heavy equipment list
-    const heColors = ['var(--primary)','var(--teal)','var(--accent)','#7B68EE','#E67E22','#8E44AD','#16A085','#2C3E50'];
-    document.getElementById('heDemand').innerHTML = he.map((h, i) => `
-      <div class="di">
-        <div class="dr" style="background:${heColors[i]};${i===2?'color:#333':''}">
-          ${h.sort_order}
-        </div>
-        <div class="dinf">
-          <div class="dc">${h.company_name}</div>
-          <div class="db">${h.brand}</div>
-        </div>
-        <div class="dn">
-          <div class="du">${fmtN(h.est_units_sold)} units</div>
-          <div class="dow">OW: ${fmtN(h.total_ow_mt)} MT</div>
-        </div>
-      </div>
-    `).join('') + `
-      <div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border-radius:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-        <span style="font-size:12px;font-weight:700;color:var(--text-secondary);">TOTAL</span>
-        <span style="font-size:12px;font-weight:700;">${fmtN(overview.heUnits)} units · OW ${fmtN(overview.heOW)} MT</span>
-        <span style="font-size:11px;color:var(--text-muted);">WRP 8% = ${fmtN(overview.heOW*0.08)} MT</span>
-      </div>`;
+    // Global manufacturers grid
+    htm('mfrGrid', (mfr.global || []).map(m =>
+      '<div class="mfi"><div class="mfn">' + m.sort_order + '</div>'
+      + '<div style="flex:1;min-width:0;"><div class="mfbr">' + m.brand + '</div><div class="mfml">' + m.mill_name + '</div></div>'
+      + '<div class="mfco">' + m.country + '</div></div>'
+    ).join(''));
 
-    // Manufacturers grid
-    const allMfr = [...mfr.global.map(m=>({...m,tag:''})), ...mfr.china.map(m=>({...m,tag:'CN'}))];
-    document.getElementById('mfrGrid').innerHTML = mfr.global.map(m => `
-      <div class="mfi">
-        <div class="mfn">${m.sort_order}</div>
-        <div style="flex:1;min-width:0;">
-          <div class="mfbr">${m.brand}</div>
-          <div class="mfml">${m.mill_name}</div>
-        </div>
-        <div class="mfco">${m.country}</div>
-      </div>`).join('');
+    // China manufacturers table
+    htm('chinaMfrBody', (mfr.china || []).map((m, i) =>
+      '<tr><td>' + (i+1) + '</td><td><b>' + m.brand + '</b></td><td>' + m.mill_name + '</td><td>' + (m.city_province||'—') + '</td></tr>'
+    ).join(''));
 
     // Stockist tables
-    renderStockistTable('stockOEMBody',    stockists.filter(s=>s.category==='OEM'));
-    renderStockistTable('stockFabBody',    stockists.filter(s=>s.category==='Fabricator'));
-    renderStockistTable('stockDistBody',   stockists.filter(s=>s.category==='Distributor'));
+    const oem  = stockists.filter(s => s.category === 'OEM');
+    const fab  = stockists.filter(s => s.category === 'Fabricator');
+    const dist = stockists.filter(s => s.category === 'Distributor');
+    renderStockistTable('stockOEMBody',  oem);
+    renderStockistTable('stockFabBody',  fab);
+    renderStockistTable('stockDistBody', dist);
+    txt('mc-oem-total',  fmtN(oem.reduce( (s,r) => s + +r.annual_volume_mt, 0)) + ' MT');
+    txt('mc-fab-total',  fmtN(fab.reduce( (s,r) => s + +r.annual_volume_mt, 0)) + ' MT');
+    txt('mc-dist-total', fmtN(dist.reduce((s,r) => s + +r.annual_volume_mt, 0)) + ' MT');
 
-    // Update section headers
-    const oem  = stockists.filter(s=>s.category==='OEM');
-    const fab  = stockists.filter(s=>s.category==='Fabricator');
-    const dist = stockists.filter(s=>s.category==='Distributor');
-    document.getElementById('stockOEMHeader').textContent  = `Stockist — OEM (${oem.length} entries · Total ${fmtN(oem.reduce((s,r)=>s+parseInt(r.annual_volume_mt),0))} MT)`;
-    document.getElementById('stockFabHeader').textContent  = `Stockist — Fabricator (${fab.length} entries · Total ${fmtN(fab.reduce((s,r)=>s+parseInt(r.annual_volume_mt),0))} MT)`;
-    document.getElementById('stockDistHeader').textContent = `Stockist — Distributor (${dist.length} entries · Total ${fmtN(dist.reduce((s,r)=>s+parseInt(r.annual_volume_mt),0))} MT)`;
+    // HE suppliers table
+    const totalUnits = he.reduce((s,h) => s + +h.est_units_sold, 0);
+    const totalOW    = he.reduce((s,h) => s + +h.total_ow_mt, 0);
+    htm('heDemandBody', he.map(h =>
+      '<tr>'
+      + '<td>' + h.sort_order + '</td>'
+      + '<td>' + h.company_name + '</td>'
+      + '<td>' + (h.brand||'—') + '</td>'
+      + '<td>' + (h.common_size||'—') + '</td>'
+      + '<td style="font-size:11px;">' + (h.type_of_vehicle||'—') + '</td>'
+      + '<td class="num">' + fmtN(h.est_units_sold) + '</td>'
+      + '<td class="num">' + h.ow_per_unit_mt + '</td>'
+      + '<td class="num">' + fmtN(h.total_ow_mt) + '</td>'
+      + '<td class="num he-wrp-col">' + fmtN(Math.round(+h.total_ow_mt * 0.08)) + '</td>'
+      + '</tr>'
+    ).join('')
+    + '<tr style="background:var(--surface2);">'
+    + '<td colspan="5" style="font-weight:700;">TOTAL</td>'
+    + '<td class="num" style="font-weight:700;">' + fmtN(totalUnits) + '</td>'
+    + '<td></td>'
+    + '<td class="num" style="font-weight:700;">' + fmtN(totalOW) + '</td>'
+    + '<td class="num he-wrp-col">' + fmtN(Math.round(totalOW * 0.08)) + '</td>'
+    + '</tr>');
 
-  } catch(e) { console.error('P1 load error', e); }
+    // Project owners table
+    htm('projectOwnersBody', projOwners.map(p =>
+      '<tr>'
+      + '<td><b>' + (p.sort_order_label || p.sort_order) + '</b></td>'
+      + '<td><b>' + p.company_name + '</b> <span style="font-size:10px;color:var(--text-muted);">(' + (p.commodity||'') + ')</span></td>'
+      + '<td>' + (p.site_mine||'—') + '</td>'
+      + '<td style="font-size:11px;">' + (p.common_size||'—') + '</td>'
+      + '<td style="font-size:11px;">' + (p.application_notes||'—') + '</td>'
+      + '</tr>'
+    ).join(''));
+
+  } catch (e) {
+    console.error('P1 error:', e);
+    htm('tradingBars', renderError(e, 'Market Blueprint'));
+  }
 }
 
 function renderStockistTable(tbodyId, rows) {
-  document.getElementById(tbodyId).innerHTML = rows.map((r, i) => `
-    <tr>
-      <td>${i+1}</td>
-      <td><b>${r.company_name}</b></td>
-      <td>${r.location||'—'}</td>
-      <td class="num">${fmtN(r.annual_volume_mt)}</td>
-      <td>${r.size_range||'—'}</td>
-      <td>${r.remarks||'—'}</td>
-      <td>${r.api_status ? `<span class="${r.api_status==='API-P'?'apip':'apiu'}">${r.api_status}</span>` : '—'}</td>
-    </tr>`).join('') + `
-    <tr>
-      <td colspan="3" style="font-weight:700;color:var(--text-secondary);">TOTAL VOLUME</td>
-      <td class="num" style="font-weight:700;">${fmtN(rows.reduce((s,r)=>s+parseInt(r.annual_volume_mt),0))}</td>
-      <td colspan="3"></td>
-    </tr>`;
+  const api = r => r.api_status
+    ? '<span class="' + (r.api_status === 'API-P' ? 'apip' : 'apiu') + '">' + r.api_status + '</span>'
+    : '—';
+  const total = rows.reduce((s, r) => s + +r.annual_volume_mt, 0);
+  htm(tbodyId,
+    rows.map((r, i) =>
+      '<tr>'
+      + '<td>' + (i+1) + '</td>'
+      + '<td><b>' + r.company_name + '</b></td>'
+      + '<td>' + (r.location||'—') + '</td>'
+      + '<td class="num">' + fmtN(r.annual_volume_mt) + '</td>'
+      + '<td>' + (r.size_range||'—') + '</td>'
+      + '<td style="font-size:11px;color:var(--text-muted);">' + (r.remarks||'—') + '</td>'
+      + '<td>' + api(r) + '</td>'
+      + '</tr>'
+    ).join('')
+    + '<tr style="background:var(--surface2);">'
+    + '<td colspan="3" style="font-weight:700;color:var(--text-secondary);">TOTAL VOLUME</td>'
+    + '<td class="num" style="font-weight:700;color:var(--teal);">' + fmtN(total) + '</td>'
+    + '<td colspan="3"></td>'
+    + '</tr>'
+  );
 }
 
-// ─── P2: PRODUCT GRADE ───────────────────────────────────────
-
+// ═══════════════════════════════════════════════════════════════
+// P2 — PRODUCT GRADE
+// ═══════════════════════════════════════════════════════════════
 async function loadP2() {
   try {
-    const products = await fetch('/api/products').then(r=>r.json());
-    const WR  = products.filter(p=>p.category==='WR');
-    const HiS = products.filter(p=>p.category==='HiS');
-    const CCO = products.filter(p=>p.category==='CCO');
+    const products = await api('/api/products');
+    const WR  = products.filter(p => p.category === 'WR');
+    const HiS = products.filter(p => p.category === 'HiS');
+    const CCO = products.filter(p => p.category === 'CCO');
 
-    // Metric cards
-    document.getElementById('mc-wr-count').textContent  = WR.length;
-    document.getElementById('mc-his-count').textContent = HiS.length;
-    document.getElementById('mc-cco-count').textContent = CCO.length;
+    txt('mc-wr-count',  WR.length);
+    txt('mc-his-count', HiS.length);
+    txt('mc-cco-count', CCO.length);
 
-    // WR list
-    document.getElementById('wrList').innerHTML = WR.map(p => `
-      <div class="pi wr" style="${p.grade_code.startsWith('CRB')?'border-color:#E67E22':''}">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div><div class="pg">${p.grade_code}</div><div class="ptch">${p.technology}</div></div>
-          <span class="ptb bwr">WR</span>
-        </div>
-        <div style="color:${p.grade_code.startsWith('CRB')?'#E67E22':'var(--primary)'};font-size:12px;font-weight:500;margin-top:6px;">${p.function_desc}</div>
-        ${p.available_brands ? `<div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${p.available_brands}</div>` : ''}
-      </div>`).join('');
+    function mkCard(p, cls, tag, tagCls) {
+      return '<div class="pcard ' + cls + '">'
+        + '<div class="pgrade">' + p.grade_code + '</div>'
+        + '<div class="ptech">' + (p.technology||'') + '</div>'
+        + '<span class="ptag ' + tagCls + '">' + tag + '</span>'
+        + (p.available_brands ? '<div class="pbrands">' + p.available_brands + '</div>' : '')
+        + '<div class="pfunc">' + (p.function_desc||'') + '</div>'
+        + '</div>';
+    }
 
-    // HiS list
-    document.getElementById('hisList').innerHTML = HiS.map(p => `
-      <div class="pi his">
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div><div class="pg">${p.grade_code}</div><div class="ptch">${p.technology}</div></div>
-          <span class="ptb bhis">HiS</span>
-        </div>
-        <div style="color:var(--teal);font-size:12px;font-weight:500;margin-top:6px;">${p.function_desc}</div>
-        ${p.available_brands ? `<div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${p.available_brands}</div>` : ''}
-      </div>`).join('');
+    const empty = '<div style="padding:20px;color:var(--text-muted);font-size:12px;">No data — run node db/seed.js</div>';
+    htm('wrList',  WR.length  ? WR.map(p  => mkCard(p, 'wr',  'WR',  'twr')).join('')  : empty);
+    htm('hisList', HiS.length ? HiS.map(p => mkCard(p, 'his', 'HiS', 'this')).join('') : empty);
+    htm('ccoList', CCO.length ? CCO.map(p => mkCard(p, 'cco', 'CCO', 'tcco')).join('') : empty);
 
-    // CCO list
-    document.getElementById('ccoList').innerHTML = CCO.map(p => `
-      <div class="pi cco">
-        <div style="display:flex;justify-content:space-between;">
-          <div><div class="pg">${p.grade_code}</div><div class="ptch">${p.technology}</div></div>
-          <span class="ptb bcco">CCO</span>
-        </div>
-        <div style="color:#B7770D;font-size:12px;font-weight:500;margin-top:5px;">${p.function_desc}</div>
-        ${p.available_brands ? `<div style="font-size:11px;color:var(--text-muted);margin-top:3px;">${p.available_brands}</div>` : ''}
-      </div>`).join('');
-
-  } catch(e) { console.error('P2 load error', e); }
+  } catch (e) {
+    console.error('P2 error:', e);
+    const err = renderError(e, 'Product Grade');
+    htm('wrList', err); htm('hisList', err); htm('ccoList', err);
+  }
 }
 
-// ─── P3: SALES PIPELINE ──────────────────────────────────────
-
+// ═══════════════════════════════════════════════════════════════
+// P3 — SALES PIPELINE
+// ═══════════════════════════════════════════════════════════════
 let _pipelineData = [];
 
 async function loadP3() {
   try {
     const [summary, data, byCustomer, byPayment, byOwner] = await Promise.all([
-      fetch('/api/pipeline/summary').then(r=>r.json()),
-      fetch('/api/pipeline').then(r=>r.json()),
-      fetch('/api/pipeline/by-customer').then(r=>r.json()),
-      fetch('/api/pipeline/by-payment').then(r=>r.json()),
-      fetch('/api/pipeline/by-owner').then(r=>r.json()),
+      api('/api/pipeline/summary'),
+      api('/api/pipeline'),
+      api('/api/pipeline/by-customer'),
+      api('/api/pipeline/by-payment'),
+      api('/api/pipeline/by-owner'),
     ]);
 
-    _pipelineData = data;
+    _pipelineData = data || [];
 
     // Metric cards
-    document.getElementById('mc-active-deals').textContent    = summary.active_deals;
-    document.getElementById('mc-pipeline-rev').textContent    = fmtRp(summary.pipeline_revenue);
-    document.getElementById('mc-pipeline-margin').textContent = fmtRp(summary.pipeline_margin);
-    document.getElementById('mc-avg-margin').textContent      = summary.avg_margin_pct + '%';
-    document.getElementById('mc-lost-deals').textContent      = summary.lost_deals;
-    document.getElementById('mc-lost-rev').textContent        = 'Rp ' + fmtRp(summary.lost_revenue) + ' revenue lost';
+    const active = parseInt(summary.active_deals) || 0;
+    const lost   = parseInt(summary.lost_deals)   || 0;
+    txt('mc-total-deals',      active + lost);
+    txt('mc-deals-sub',        active + ' Active · ' + lost + ' Lost');
+    txt('mc-pipeline-rev',     fmtRp(summary.pipeline_revenue));
+    txt('mc-pipeline-margin',  fmtRp(summary.pipeline_margin));
+    txt('mc-avg-margin-sub',   'Avg margin ' + (summary.avg_margin_pct || 0) + '%');
+    txt('mc-lost-revenue',     fmtRp(summary.lost_revenue));
+    txt('mc-lost-sub',         lost + ' deals · recovery focus');
 
-    // Pipeline funnel
-    document.getElementById('funnelActive').innerHTML = `<div class="fs" style="border-left:3px solid var(--primary);">
-      <div class="fd" style="background:var(--primary);"></div>
-      <div class="fn" style="font-weight:700;">Quotation (Active)</div>
-      <div class="fc">${summary.active_deals} deals</div>
-      <div class="fr" style="color:var(--primary);">${fmtRp(summary.pipeline_revenue)}</div>
-    </div>
-    <div class="fs">
-      <div class="fd" style="background:var(--danger);"></div>
-      <div class="fn">Lost</div>
-      <div class="fc">${summary.lost_deals} deals</div>
-      <div class="fr" style="color:var(--danger);">${fmtRp(summary.lost_revenue)}</div>
-    </div>`;
+    // Tab badge
+    const badge = $('badge-p3');
+    if (badge) badge.textContent = active;
 
-    // Owner performance
-    const totalRev = byOwner.reduce((s,o)=>s+parseFloat(o.revenue),0);
-    document.getElementById('ownerPerf').innerHTML = byOwner.map(o => {
-      const pct = totalRev>0 ? (parseFloat(o.revenue)/totalRev*100).toFixed(1) : 0;
-      const isIrma = o.sales_owner === 'Irma';
-      return `<div style="margin-bottom:16px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span class="${isIrma?'oi':'oj'}">${o.sales_owner}</span>
-            <span style="font-size:12px;">${o.deals} deals</span>
-          </div>
-          <span style="font-size:15px;font-weight:700;">${fmtRp(o.revenue)}</span>
-        </div>
-        <div class="pbw"><div class="pb" style="width:${pct}%;background:${isIrma?'var(--danger)':'var(--primary)'};"></div></div>
-        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">${pct}% of active pipeline</div>
-      </div>`;
-    }).join('');
+    // Weighted pipeline (non-blocking)
+    api('/api/pipeline/weighted')
+      .then(w => txt('mc-weighted-pipeline', fmtRp(w.weighted_pipeline || 0)))
+      .catch(() => txt('mc-weighted-pipeline', '—'));
+
+    // Funnel
+    htm('funnelActive',
+      '<div class="fs" style="border-left:3px solid var(--primary);">'
+      + '<div class="fd" style="background:var(--primary);"></div>'
+      + '<div class="fn" style="font-weight:700;">Quotation (Active)</div>'
+      + '<div class="fc">' + active + ' deals</div>'
+      + '<div class="fr" style="color:var(--primary);">' + fmtRp(summary.pipeline_revenue) + '</div>'
+      + '</div>'
+      + '<div class="fs">'
+      + '<div class="fd" style="background:var(--danger);"></div>'
+      + '<div class="fn">Lost</div>'
+      + '<div class="fc">' + lost + ' deals</div>'
+      + '<div class="fr" style="color:var(--danger);">' + fmtRp(summary.lost_revenue) + '</div>'
+      + '</div>'
+    );
+
+    // Owner performance — richer detail block
+    if (byOwner.length) {
+      const totalRev    = byOwner.reduce((s, o) => s + (+o.revenue || 0), 0);
+      const totalMargin = byOwner.reduce((s, o) => s + (+o.margin  || 0), 0);
+      htm('ownerPerf',
+        '<div style="display:flex;flex-direction:column;gap:14px;">'
+        + byOwner.map(o => {
+            const pct    = totalRev > 0 ? (+o.revenue / totalRev * 100).toFixed(1) : '0.0';
+            const marginPct = +o.revenue > 0 ? (+o.margin / +o.revenue * 100).toFixed(1) : '0.0';
+            const avgDeal   = +o.deals > 0 ? fmtRp(+o.revenue / +o.deals) : '—';
+            const isIrma    = o.sales_owner === 'Irma';
+            const color     = isIrma ? 'var(--danger)' : 'var(--primary)';
+            return '<div>'
+              + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
+              + '<div style="display:flex;align-items:center;gap:8px;">'
+              + '<span class="' + (isIrma ? 'oi' : 'oj') + '">' + o.sales_owner + '</span>'
+              + '<span style="font-size:12px;color:var(--text-muted);">' + o.deals + ' deals</span>'
+              + '</div>'
+              + '<div style="text-align:right;">'
+              + '<div style="font-size:16px;font-weight:700;">' + fmtRp(o.revenue) + '</div>'
+              + '<div style="font-size:11px;color:var(--text-muted);">' + pct + '% of active pipeline</div>'
+              + '</div>'
+              + '</div>'
+              + '<div style="background:var(--surface2);border-radius:4px;height:10px;overflow:hidden;margin-bottom:8px;">'
+              + '<div style="background:' + color + ';height:100%;width:' + pct + '%;border-radius:4px;transition:width 0.6s ease;"></div>'
+              + '</div>'
+              + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">'
+              + '<div style="background:var(--surface2);padding:8px 10px;border-radius:7px;text-align:center;">'
+              + '<div style="font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:3px;">Margin</div>'
+              + '<div style="font-size:13px;font-weight:700;color:var(--success);">' + fmtRp(o.margin) + '</div>'
+              + '<div style="font-size:10px;color:var(--text-muted);">' + marginPct + '% avg</div>'
+              + '</div>'
+              + '<div style="background:var(--surface2);padding:8px 10px;border-radius:7px;text-align:center;">'
+              + '<div style="font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:3px;">Avg Deal</div>'
+              + '<div style="font-size:13px;font-weight:700;">' + avgDeal + '</div>'
+              + '<div style="font-size:10px;color:var(--text-muted);">' + o.deals + ' opportunities</div>'
+              + '</div>'
+              + '<div style="background:var(--surface2);padding:8px 10px;border-radius:7px;text-align:center;">'
+              + '<div style="font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:3px;">Pipeline %</div>'
+              + '<div style="font-size:20px;font-weight:700;color:' + color + ';">' + pct + '%</div>'
+              + '<div style="font-size:10px;color:var(--text-muted);">of active rev</div>'
+              + '</div>'
+              + '</div>'
+              + '</div>';
+          }).join('<div style="height:1px;background:var(--border);"></div>')
+        + '<div style="padding-top:12px;display:flex;justify-content:space-between;align-items:center;font-size:12px;">'
+        + '<span style="color:var(--text-muted);">Total Active Pipeline</span>'
+        + '<div style="text-align:right;">'
+        + '<div style="font-weight:700;font-size:14px;">' + fmtRp(totalRev) + '</div>'
+        + '<div style="font-size:11px;color:var(--text-muted);">Margin: ' + fmtRp(totalMargin) + '</div>'
+        + '</div>'
+        + '</div>'
+        + '</div>'
+      );
+    }
 
     // Charts
-    renderCustomerRevChart(byCustomer);
-    renderPaymentChart(byPayment);
-    renderOwnerChart(byOwner);
+    try { renderCustomerRevChart(byCustomer); } catch (ce) { console.warn('chart error:', ce.message); }
+    try { renderPaymentChart(byPayment);      } catch (ce) { console.warn('chart error:', ce.message); }
+    try { renderOwnerChart(byOwner);          } catch (ce) { console.warn('chart error:', ce.message); }
 
-    // Table
+    // Pipeline table
     renderPipelineTable(_pipelineData);
 
-    // Update record count badge
-    const active = data.filter(r=>r.stage==='Quotation').length;
-    const total  = data.length;
-    document.getElementById('tab-p3').querySelector('.tbadge').textContent = active;
-
-  } catch(e) { console.error('P3 load error', e); }
+  } catch (e) {
+    console.error('P3 error:', e);
+    htm('ownerPerf',    renderError(e, 'Sales Pipeline'));
+    htm('funnelActive', renderError(e, 'Sales Pipeline'));
+    htm('pipelineTbody', '<tr><td colspan="16" style="padding:20px;">' + e.message + '</td></tr>');
+  }
 }
 
-function renderCustomerRevChart(byCustomer) {
+function renderCustomerRevChart(data) {
   destroyChart('customerRevChart');
-  _charts['customerRevChart'] = new Chart(document.getElementById('customerRevChart'), {
+  const canvas = $('customerRevChart');
+  if (!canvas) return;
+  if (!data.length) { htm('customerRevDetail',''); return; }
+
+  const totalRev = data.reduce((s,r) => s + +r.total_revenue, 0);
+
+  _charts['customerRevChart'] = new Chart(canvas, {
     type: 'bar',
     data: {
-      labels: byCustomer.map(r => r.customer.replace(/PT\.\s?|PT\s/g,'').substring(0,24)),
-      datasets: [{ label:'Revenue', data: byCustomer.map(r=>parseFloat(r.total_revenue)), backgroundColor: PAL, borderRadius:5, borderSkipped:false }]
+      labels: data.map(r => r.customer
+        .replace('PT. Kalimantan Aluminium Industry','KAI - Alumina')
+        .replace(/^PT\.\s?|^PT\s/,'').substring(0,22)),
+      datasets: [{
+        label: 'Revenue',
+        data: data.map(r => +r.total_revenue),
+        backgroundColor: PAL,
+        borderRadius: 5,
+        borderSkipped: false
+      }]
     },
-    options: { responsive:true, maintainAspectRatio:false, indexAxis:'y',
-      plugins: { legend:{display:false}, tooltip:{...CHART_TT, callbacks:{label:ctx=>' '+fmtRp(ctx.raw)}} },
+    options: {
+      responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...TT, callbacks: {
+          title: ctx => ctx[0].label,
+          label: ctx => [
+            ' Revenue: ' + fmtRp(ctx.raw),
+            ' Share: ' + (ctx.raw / totalRev * 100).toFixed(1) + '%'
+          ]
+        }}
+      },
       scales: {
-        x: { grid:{color:'#EEF2F8'}, ticks:{font:CHART_FONT, color:'#4A6080', callback:v=>fmtRp(v)} },
-        y: { grid:{display:false}, ticks:{font:CHART_FONT, color:'#0D1B2A'} }
+        x: { grid: { color: '#EEF2F8' }, ticks: { font: CF, color: '#4A6080', callback: v => fmtRp(v) } },
+        y: { grid: { display: false }, ticks: { font: CF, color: '#0D1B2A' } }
       }
     }
   });
+
+  // Detail table below chart
+  htm('customerRevDetail',
+    '<table style="width:100%;border-collapse:collapse;font-size:11px;">'
+    + '<thead><tr style="background:var(--surface2);">'
+    + '<th style="padding:5px 8px;text-align:left;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Customer</th>'
+    + '<th style="padding:5px 8px;text-align:right;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Revenue</th>'
+    + '<th style="padding:5px 8px;text-align:right;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Margin</th>'
+    + '<th style="padding:5px 8px;text-align:right;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Share</th>'
+    + '</tr></thead><tbody>'
+    + data.map((r, i) =>
+        '<tr style="border-bottom:1px solid var(--border);">'
+        + '<td style="padding:5px 8px;display:flex;align-items:center;gap:6px;">'
+        + '<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + (PAL[i]||'#8EA0B8') + ';flex-shrink:0;"></span>'
+        + r.customer.replace('PT. Kalimantan Aluminium Industry','KAI - Alumina').replace(/^PT.s?|^PTs/,'')
+        + '</td>'
+        + '<td style="padding:5px 8px;text-align:right;font-weight:600;">' + fmtRp(r.total_revenue) + '</td>'
+        + '<td style="padding:5px 8px;text-align:right;color:var(--text-muted);">' + fmtRp(r.total_margin) + '</td>'
+        + '<td style="padding:5px 8px;text-align:right;color:var(--primary);font-weight:600;">' + (+r.total_revenue/totalRev*100).toFixed(1) + '%</td>'
+        + '</tr>'
+      ).join('')
+    + '<tr style="background:var(--surface2);font-weight:700;">'
+    + '<td style="padding:5px 8px;">TOTAL</td>'
+    + '<td style="padding:5px 8px;text-align:right;">' + fmtRp(totalRev) + '</td>'
+    + '<td style="padding:5px 8px;text-align:right;">' + fmtRp(data.reduce((s,r)=>s+ +r.total_margin,0)) + '</td>'
+    + '<td style="padding:5px 8px;text-align:right;">100%</td>'
+    + '</tr></tbody></table>'
+  );
 }
 
-function renderPaymentChart(byPayment) {
+function renderPaymentChart(data) {
   destroyChart('paymentChart');
-  _charts['paymentChart'] = new Chart(document.getElementById('paymentChart'), {
+  const canvas = $('paymentChart');
+  if (!canvas) return;
+  if (!data.length) { htm('paymentDetail',''); return; }
+
+  const totalRev = data.reduce((s,r) => s + +r.total_revenue, 0);
+  const payColors = ['#0B3D6B','#1A7F7A','#E8A020','#8E44AD'];
+
+  _charts['paymentChart'] = new Chart(canvas, {
     type: 'doughnut',
     data: {
-      labels: byPayment.map(r=>r.payment_term),
-      datasets: [{ data: byPayment.map(r=>parseFloat(r.total_revenue)), backgroundColor:['#0B3D6B','#1A7F7A','#E8A020','#8E44AD'], borderWidth:2, borderColor:'#fff' }]
+      labels: data.map(r => r.payment_term),
+      datasets: [{ data: data.map(r => +r.total_revenue), backgroundColor: payColors, borderWidth: 2, borderColor: '#fff' }]
     },
-    options: { responsive:true, maintainAspectRatio:false, cutout:'65%',
-      plugins: { legend:{position:'right',labels:{font:CHART_FONT,color:'#4A6080',boxWidth:12,padding:8}},
-        tooltip:{...CHART_TT, callbacks:{label:ctx=>` ${ctx.label}: ${fmtRp(ctx.raw)}`}} }
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '60%',
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...TT, callbacks: {
+          label: ctx => ' ' + ctx.label + ': ' + fmtRp(ctx.raw) + ' (' + (ctx.raw/totalRev*100).toFixed(1) + '%)'
+        }}
+      }
     }
   });
+
+  // Detail breakdown below chart
+  htm('paymentDetail',
+    '<div style="display:flex;flex-direction:column;gap:6px;">'
+    + data.map((r, i) => {
+        const pct = (+r.total_revenue / totalRev * 100).toFixed(1);
+        return '<div style="display:flex;align-items:center;gap:8px;">'
+          + '<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + (payColors[i]||'#8EA0B8') + ';flex-shrink:0;"></span>'
+          + '<span style="font-size:12px;flex:1;">' + r.payment_term + '</span>'
+          + '<span style="font-size:12px;font-weight:600;">' + fmtRp(r.total_revenue) + '</span>'
+          + '<span style="font-size:11px;color:var(--primary);font-weight:700;min-width:38px;text-align:right;">' + pct + '%</span>'
+          + '</div>';
+      }).join('')
+    + '<div style="border-top:1px solid var(--border);padding-top:6px;margin-top:2px;display:flex;justify-content:space-between;font-size:12px;font-weight:700;">'
+    + '<span>TOTAL</span><span>' + fmtRp(totalRev) + '</span>'
+    + '</div>'
+    + '</div>'
+  );
 }
 
-function renderOwnerChart(byOwner) {
+function renderOwnerChart(data) {
   destroyChart('ownerChart');
-  const colors = {'Irma':'#C8392B','Jordan':'#0B3D6B'};
-  _charts['ownerChart'] = new Chart(document.getElementById('ownerChart'), {
+  const canvas = $('ownerChart');
+  if (!canvas) return;
+  if (!data.length) { htm('ownerDetail',''); return; }
+
+  const ownerColors = { Irma: '#C8392B', Jordan: '#0B3D6B' };
+  const totalRev = data.reduce((s, o) => s + +o.revenue, 0);
+
+  _charts['ownerChart'] = new Chart(canvas, {
     type: 'doughnut',
     data: {
-      labels: byOwner.map(o=>`${o.sales_owner}`),
-      datasets: [{ data: byOwner.map(o=>parseFloat(o.revenue)), backgroundColor: byOwner.map(o=>colors[o.sales_owner]||'#8EA0B8'), borderWidth:2, borderColor:'#fff' }]
+      labels: data.map(o => o.sales_owner),
+      datasets: [{ data: data.map(o => +o.revenue), backgroundColor: data.map(o => ownerColors[o.sales_owner] || '#8EA0B8'), borderWidth: 2, borderColor: '#fff' }]
     },
-    options: { responsive:true, maintainAspectRatio:false, cutout:'65%',
-      plugins: { legend:{position:'bottom',labels:{font:CHART_FONT,color:'#4A6080',boxWidth:12,padding:8}},
-        tooltip:{...CHART_TT, callbacks:{label:ctx=>` ${ctx.label}: ${fmtRp(ctx.raw)}`}} }
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '60%',
+      plugins: {
+        legend: { display: false },
+        tooltip: { ...TT, callbacks: {
+          label: ctx => ' ' + ctx.label + ': ' + fmtRp(ctx.raw) + ' (' + (ctx.raw/totalRev*100).toFixed(1) + '%)'
+        }}
+      }
     }
   });
+
+  // Detail breakdown below chart
+  htm('ownerDetail',
+    '<div style="display:flex;flex-direction:column;gap:8px;">'
+    + data.map(o => {
+        const pct    = (+o.revenue / totalRev * 100).toFixed(1);
+        const color  = ownerColors[o.sales_owner] || '#8EA0B8';
+        const badge  = o.sales_owner === 'Irma' ? '<span class="oi">' + o.sales_owner + '</span>' : '<span class="oj">' + o.sales_owner + '</span>';
+        return '<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+          + '<div style="display:flex;align-items:center;gap:8px;">'
+          + '<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + color + ';"></span>'
+          + badge
+          + '<span style="font-size:11px;color:var(--text-muted);">' + o.deals + ' deals</span>'
+          + '</div>'
+          + '<div style="text-align:right;">'
+          + '<div style="font-size:13px;font-weight:700;">' + fmtRp(o.revenue) + '</div>'
+          + '<div style="font-size:11px;color:var(--primary);font-weight:600;">' + pct + '% of pipeline</div>'
+          + '</div></div>'
+          + '<div style="background:var(--border);border-radius:4px;height:6px;overflow:hidden;">'
+          + '<div style="background:' + color + ';height:100%;width:' + pct + '%;border-radius:4px;transition:width 0.5s;"></div>'
+          + '</div>'
+          + '<div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--text-muted);">'
+          + '<span>Margin: ' + fmtRp(o.margin) + '</span>'
+          + '<span>Avg deal: ' + fmtRp(+o.revenue / +o.deals) + '</span>'
+          + '</div>'
+          + '</div>';
+      }).join('')
+    + '<div style="border-top:1px solid var(--border);padding-top:8px;margin-top:2px;display:flex;justify-content:space-between;font-size:12px;font-weight:700;">'
+    + '<span>TOTAL PIPELINE</span>'
+    + '<span>' + fmtRp(totalRev) + '</span>'
+    + '</div>'
+    + '</div>'
+  );
 }
 
 function renderPipelineTable(data) {
-  const tb = document.getElementById('pipelineTbody');
-  tb.innerHTML = data.map(r => {
-    const mp  = parseFloat(r.margin_pct)*100;
-    const mc  = mp>30?'color:var(--success);font-weight:600':mp<15?'color:var(--danger)':'';
-    const isQ = r.stage==='Quotation';
-    return `<tr>
-      <td style="white-space:nowrap;font-size:11px;">${fmtDate(r.opportunity_date)}</td>
-      <td style="font-size:12px;">${r.customer}</td>
-      <td style="font-size:12px;">${r.location||'—'}</td>
-      <td style="font-size:12px;max-width:140px;">${r.product}</td>
-      <td class="num">${fmtN(r.volume_kg)}</td>
-      <td class="num" style="font-weight:600;">${fmtRp(r.revenue)}</td>
-      <td class="num">${fmtRp(r.margin)}</td>
-      <td class="num" style="${mc}">${mp.toFixed(1)}%</td>
-      <td style="font-size:12px;">${r.payment_term}</td>
-      <td><span class="sb ${isQ?'sq':'sl'}">${r.stage}</span></td>
-      <td>${r.sales_owner==='Jordan'?'<span class="oj">Jordan</span>':r.sales_owner==='Irma'?'<span class="oi">Irma</span>':'—'}</td>
-      <td style="font-size:11px;color:var(--text-muted);">${fmtDate(r.expected_close_date)}</td>
-      <td style="white-space:nowrap;">
-        <button class="btn btn-ghost btn-sm" onclick="openEditPipeline(${r.id})">✏️</button>
-        <button class="btn btn-ghost btn-sm" onclick="deletePipeline(${r.id})" style="color:var(--danger);">🗑</button>
-      </td>
-    </tr>`;
-  }).join('');
-  document.getElementById('tableCount').textContent = `Showing ${data.length} of ${_pipelineData.length} records`;
+  if (!data.length) {
+    htm('pipelineTbody', '<tr><td colspan="16" style="text-align:center;padding:40px;color:var(--text-muted);">No pipeline data — run node db/seed.js</td></tr>');
+    txt('tableCount', 'No records');
+    return;
+  }
+  htm('pipelineTbody', data.map(r => {
+    const mp  = (parseFloat(r.margin_pct) || 0) * 100;
+    const mc  = mp > 30 ? 'color:var(--success);font-weight:600' : mp < 15 ? 'color:var(--danger)' : '';
+    const isQ = r.stage === 'Quotation';
+    const prob = parseFloat(r.probability_pct || 0);
+    const probBadge = prob > 0 ? '<span class="prob-hi">' + (prob*100).toFixed(0) + '%</span>' : '<span class="prob-lo">0%</span>';
+    const noteIcon  = r.notes ? '<span title="' + r.notes.replace(/"/g,'&quot;') + '" style="cursor:help;color:var(--accent);">📌</span>' : '—';
+    const ownerBadge = r.sales_owner === 'Jordan' ? '<span class="oj">Jordan</span>' : r.sales_owner === 'Irma' ? '<span class="oi">Irma</span>' : (r.sales_owner || '—');
+    return '<tr>'
+      + '<td style="white-space:nowrap;font-size:11px;">' + fmtDate(r.opportunity_date) + '</td>'
+      + '<td style="font-size:12px;max-width:160px;">' + (r.customer||'') + '</td>'
+      + '<td style="font-size:12px;">' + (r.location||'—') + '</td>'
+      + '<td style="font-size:12px;max-width:140px;">' + (r.product||'') + '</td>'
+      + '<td class="num">' + fmtN(r.volume_kg) + '</td>'
+      + '<td class="num" style="font-weight:600;">' + fmtRp(r.revenue) + '</td>'
+      + '<td class="num">' + fmtRp(r.margin) + '</td>'
+      + '<td class="num" style="' + mc + '">' + mp.toFixed(1) + '%</td>'
+      + '<td><span class="stag">' + (r.source||'—') + '</span></td>'
+      + '<td style="font-size:12px;">' + (r.payment_term||'') + '</td>'
+      + '<td><span class="sb ' + (isQ ? 'sq' : 'sl') + '">' + r.stage + '</span></td>'
+      + '<td>' + probBadge + '</td>'
+      + '<td>' + ownerBadge + '</td>'
+      + '<td style="font-size:11px;color:var(--text-muted);">' + fmtDate(r.expected_close_date) + '</td>'
+      + '<td style="text-align:center;">' + noteIcon + '</td>'
+      + '<td style="white-space:nowrap;">'
+      + '<button class="btn btn-ghost btn-sm" onclick="openEditPipeline(' + r.id + ')">✏️</button> '
+      + '<button class="btn btn-ghost btn-sm" onclick="deletePipeline(' + r.id + ')" style="color:var(--danger);">🗑</button>'
+      + '</td></tr>';
+  }).join(''));
+  txt('tableCount', 'Showing ' + data.length + ' of ' + _pipelineData.length + ' records');
 }
 
 function filterPipeline() {
-  const q  = document.getElementById('pipelineSearch').value.toLowerCase();
-  const st = document.getElementById('stageFilter').value;
-  const ow = document.getElementById('ownerFilter').value;
+  const q  = ($('pipelineSearch').value || '').toLowerCase();
+  const st = $('stageFilter').value;
+  const ow = $('ownerFilter').value;
   renderPipelineTable(_pipelineData.filter(r =>
-    (!q  || r.customer.toLowerCase().includes(q) || r.product.toLowerCase().includes(q) || r.location.toLowerCase().includes(q)) &&
+    (!q  || (r.customer||'').toLowerCase().includes(q) || (r.product||'').toLowerCase().includes(q) || (r.location||'').toLowerCase().includes(q)) &&
     (!st || r.stage === st) &&
     (!ow || r.sales_owner === ow)
   ));
@@ -371,395 +585,580 @@ function filterPipeline() {
 
 // Pipeline CRUD
 function openAddPipeline() {
-  document.getElementById('pipelineForm').reset();
-  document.getElementById('pipelineFormId').value = '';
-  document.getElementById('pipelineModalTitle').textContent = 'Add Opportunity';
-  document.getElementById('pipelineModal').classList.add('open');
+  $('pipelineForm').reset();
+  $('pipelineFormId').value = '';
+  txt('pipelineModalTitle', 'Add Opportunity');
+  $('pipelineModal').classList.add('open');
 }
+function closePipelineModal() { $('pipelineModal').classList.remove('open'); }
 
 async function openEditPipeline(id) {
-  const r = _pipelineData.find(x=>x.id===id);
+  const r = _pipelineData.find(x => x.id === id);
   if (!r) return;
-  document.getElementById('pipelineFormId').value          = r.id;
-  document.getElementById('pf_date').value                 = fmtDate(r.opportunity_date);
-  document.getElementById('pf_customer').value             = r.customer;
-  document.getElementById('pf_location').value             = r.location||'';
-  document.getElementById('pf_product').value              = r.product;
-  document.getElementById('pf_volume_kg').value            = r.volume_kg;
-  document.getElementById('pf_source').value               = r.source||'';
-  document.getElementById('pf_buying_price').value         = r.buying_price_kg;
-  document.getElementById('pf_selling_price').value        = r.selling_price_kg;
-  document.getElementById('pf_transport').value            = r.transport||0;
-  document.getElementById('pf_financing').value            = r.financing||0;
-  document.getElementById('pf_payment_term').value         = r.payment_term||'';
-  document.getElementById('pf_stage').value                = r.stage;
-  document.getElementById('pf_sales_owner').value          = r.sales_owner||'';
-  document.getElementById('pf_notes').value                = r.notes||'';
-  document.getElementById('pipelineModalTitle').textContent = 'Edit Opportunity';
-  document.getElementById('pipelineModal').classList.add('open');
+  $('pipelineFormId').value     = r.id;
+  $('pf_date').value            = fmtDate(r.opportunity_date);
+  $('pf_sales_owner').value     = r.sales_owner || '';
+  $('pf_customer').value        = r.customer || '';
+  $('pf_location').value        = r.location || '';
+  $('pf_source').value          = r.source   || '';
+  $('pf_product').value         = r.product  || '';
+  $('pf_volume_kg').value       = r.volume_kg;
+  $('pf_payment_term').value    = r.payment_term || 'CASH';
+  $('pf_buying_price').value    = r.buying_price_kg;
+  $('pf_selling_price').value   = r.selling_price_kg;
+  $('pf_transport').value       = r.transport  || 0;
+  $('pf_financing').value       = r.financing  || 0;
+  $('pf_stage').value           = r.stage;
+  $('pf_notes').value           = r.notes || '';
+  txt('pipelineModalTitle', 'Edit Opportunity');
+  $('pipelineModal').classList.add('open');
+  updateMarginPreview();
 }
 
-function closePipelineModal() { document.getElementById('pipelineModal').classList.remove('open'); }
-
 async function savePipeline() {
-  const id    = document.getElementById('pipelineFormId').value;
-  const body  = {
-    opportunity_date:    document.getElementById('pf_date').value,
-    customer:            document.getElementById('pf_customer').value,
-    location:            document.getElementById('pf_location').value,
-    product:             document.getElementById('pf_product').value,
-    volume_kg:           parseFloat(document.getElementById('pf_volume_kg').value)||0,
-    source:              document.getElementById('pf_source').value,
-    buying_price_kg:     parseFloat(document.getElementById('pf_buying_price').value)||0,
-    selling_price_kg:    parseFloat(document.getElementById('pf_selling_price').value)||0,
-    transport:           parseFloat(document.getElementById('pf_transport').value)||0,
-    financing:           parseFloat(document.getElementById('pf_financing').value)||0,
-    payment_term:        document.getElementById('pf_payment_term').value,
-    stage:               document.getElementById('pf_stage').value,
-    probability_pct:     document.getElementById('pf_stage').value==='Quotation'?0.6:0,
-    sales_owner:         document.getElementById('pf_sales_owner').value,
-    notes:               document.getElementById('pf_notes').value,
+  const id   = $('pipelineFormId').value;
+  const body = {
+    opportunity_date:  $('pf_date').value,
+    customer:          $('pf_customer').value,
+    location:          $('pf_location').value,
+    product:           $('pf_product').value,
+    volume_kg:         parseFloat($('pf_volume_kg').value)    || 0,
+    source:            $('pf_source').value,
+    buying_price_kg:   parseFloat($('pf_buying_price').value) || 0,
+    selling_price_kg:  parseFloat($('pf_selling_price').value)|| 0,
+    transport:         parseFloat($('pf_transport').value)    || 0,
+    financing:         parseFloat($('pf_financing').value)    || 0,
+    payment_term:      $('pf_payment_term').value,
+    stage:             $('pf_stage').value,
+    probability_pct:   $('pf_stage').value === 'Quotation' ? 0.6 : ($('pf_stage').value === 'Won' ? 1.0 : 0),
+    sales_owner:       $('pf_sales_owner').value,
+    notes:             $('pf_notes').value,
   };
-  body.expected_close_date = body.probability_pct > 0
-    ? new Date(new Date(body.opportunity_date).getTime()+120*86400000).toISOString().split('T')[0]
-    : new Date().toISOString().split('T')[0];
-
   try {
-    const url = id ? `/api/pipeline/${id}` : '/api/pipeline';
-    const method = id ? 'PUT' : 'POST';
-    await fetch(url, { method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+    const url = id ? '/api/pipeline/' + id : '/api/pipeline';
+    const res = await fetch(url, { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error('Save failed: ' + res.status);
     closePipelineModal();
     await loadP3();
     showToast(id ? 'Opportunity updated' : 'Opportunity added');
-  } catch(e) { showToast('Save failed: '+e.message,'error'); }
+  } catch (e) { showToast(e.message, 'error'); }
 }
 
 async function deletePipeline(id) {
   if (!confirm('Delete this opportunity?')) return;
   try {
-    await fetch('/api/pipeline/'+id, { method:'DELETE' });
+    await fetch('/api/pipeline/' + id, { method: 'DELETE' });
     await loadP3();
     showToast('Opportunity deleted');
-  } catch(e) { showToast('Delete failed','error'); }
+  } catch (e) { showToast('Delete failed', 'error'); }
 }
 
-// Margin preview on form inputs
 function updateMarginPreview() {
-  const vol  = parseFloat(document.getElementById('pf_volume_kg').value)||0;
-  const buy  = parseFloat(document.getElementById('pf_buying_price').value)||0;
-  const sell = parseFloat(document.getElementById('pf_selling_price').value)||0;
-  const trn  = parseFloat(document.getElementById('pf_transport').value)||0;
-  const fin  = parseFloat(document.getElementById('pf_financing').value)||0;
-  const rev  = vol * sell;
-  const cogs = vol * buy;
-  const margin   = rev - cogs - trn - fin;
-  const marginPct= rev>0 ? (margin/rev*100).toFixed(1) : '0.0';
-  document.getElementById('pf_margin_preview').textContent =
-    `Rev: ${fmtRp(rev)} · Margin: ${fmtRp(margin)} (${marginPct}%)`;
+  const vol  = parseFloat($('pf_volume_kg').value)     || 0;
+  const buy  = parseFloat($('pf_buying_price').value)  || 0;
+  const sell = parseFloat($('pf_selling_price').value) || 0;
+  const trn  = parseFloat($('pf_transport').value)     || 0;
+  const fin  = parseFloat($('pf_financing').value)     || 0;
+  const rev    = vol * sell;
+  const margin = rev - vol * buy - trn - fin;
+  const pct    = rev > 0 ? (margin / rev * 100).toFixed(1) : '0.0';
+  txt('pf_margin_preview', 'Rev: ' + fmtRp(rev) + '  ·  Margin: ' + fmtRp(margin) + ' (' + pct + '%)');
 }
 
-// ─── P4: CUSTOMER RELATIONSHIP ───────────────────────────────
-
+// ═══════════════════════════════════════════════════════════════
+// P4 — CUSTOMER RELATIONSHIP
+// ═══════════════════════════════════════════════════════════════
 async function loadP4() {
   try {
-    const accounts = await fetch('/api/crm/accounts').then(r=>r.json());
-    // Update metric cards
-    document.getElementById('mc-crm-accounts').textContent  = accounts.length;
-    const totalInquiries = accounts.reduce((s,a)=>{
-      const m = (a.status||'').match(/(\d+)\s+Inquir/);
-      return s + (m ? parseInt(m[1]) : 0);
-    }, 0);
-    document.getElementById('mc-crm-inquiries').textContent = totalInquiries;
-    const totalContacts = accounts.reduce((s,a)=>s+a.contacts.length, 0);
-    document.getElementById('mc-crm-contacts').textContent  = totalContacts;
-    const owners = [...new Set(accounts.map(a=>a.owner).filter(Boolean))];
-    document.getElementById('mc-crm-owner').textContent     = owners.join(', ') || '—';
+    const accounts = await api('/api/crm/accounts');
 
-    // Render CRM cards
-    document.getElementById('crmCards').innerHTML = accounts.map((a, idx) => `
-      <div class="crmc">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;">
-          <div>
-            <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">ACCOUNT #${idx+1}</div>
-            <div style="font-weight:600;font-size:15px;">${a.company}</div>
-            <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">📌 ${a.idea||'—'}</div>
-          </div>
-          <div style="text-align:right;">
-            <div class="cstat">${a.status||'—'}</div>
-            <div style="margin-top:6px;"><span class="oj">${a.owner}</span></div>
-          </div>
-        </div>
-        <div class="g2" style="gap:16px;">
-          <div>
-            <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">Contacts</div>
-            <div style="display:flex;flex-direction:column;gap:7px;">
-              ${a.contacts.map(c=>`
-                <div style="background:var(--surface2);padding:10px;border-radius:8px;">
-                  <div style="font-size:13px;font-weight:600;">${c.sort_order}. ${c.name||'—'}</div>
-                  ${c.email?`<div style="font-size:12px;color:var(--text-muted);">✉️ ${c.email}</div>`:''}
-                  ${c.role?`<div style="font-size:12px;color:var(--text-muted);">${c.role}${c.phone?' · 📞 '+c.phone:''}</div>`:''}
-                  ${!c.role&&c.phone?`<div style="font-size:12px;color:var(--text-muted);">📞 ${c.phone}</div>`:''}
-                </div>`).join('')}
-            </div>
-          </div>
-          <div>
-            <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">Sub-Sectors</div>
-            <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px;">
-              ${a.sub_sectors.map(s=>`
-                <div style="background:var(--surface2);padding:7px 12px;border-radius:7px;font-size:12px;">
-                  ${s.sector_name}${s.product_interest?` · <b>${s.product_interest}</b>`:''}
-                </div>`).join('')}
-            </div>
-            <div style="padding:10px;background:#E3F0FF;border-radius:8px;margin-bottom:7px;">
-              <div style="font-size:10px;font-weight:700;color:var(--primary);margin-bottom:3px;">SYNTHESIS</div>
-              <div style="font-size:12px;color:var(--text-secondary);">${a.synthesis||'—'}</div>
-            </div>
-            <div style="padding:10px;background:#${a.next_steps[0]?.step_text?.includes('✅')?'E8F5E9':'FFF8E1'};border-radius:8px;">
-              <div style="font-size:10px;font-weight:700;color:${a.next_steps[0]?.step_text?.includes('✅')?'var(--success)':'#B7770D'};margin-bottom:3px;">NEXT STEPS</div>
-              ${a.next_steps.map(n=>`<div style="font-size:12px;color:var(--text-secondary);">${n.step_text}</div>`).join('')}
-            </div>
-          </div>
-        </div>
-      </div>`).join('');
+    const ongoing = accounts.filter(a => (a.status||'').toLowerCase().includes('on-going'));
+    const eproc   = accounts.filter(a => (a.status||'').toLowerCase().includes('eproc'));
+    const linked  = accounts.filter(a => parseInt(a.pipeline && a.pipeline.active_deals || 0) > 0);
+
+    txt('mc-crm-accounts',   accounts.length);
+    txt('mc-crm-inquiries',  ongoing.length);
+    txt('mc-crm-eproc',      eproc.length);
+    txt('mc-crm-eproc-names', eproc.map(a => a.company.replace('PT. ','')).join(' · ') || '—');
+    txt('mc-crm-linked',     linked.length);
+
+    const badge = $('badge-p4');
+    if (badge) badge.textContent = accounts.length;
+    // Update subtitle with live count
+    const subtitle = $('p4-subtitle');
+    if (subtitle) subtitle.textContent = accounts.length + ' active CRM accounts — ongoing inquiries, contacts & next steps';
+
+    if (!accounts.length) {
+      htm('crmCards', '<div style="padding:40px;text-align:center;color:var(--text-muted);">No CRM accounts — run node db/seed.js</div>');
+      return;
+    }
+
+    htm('crmCards', '<div class="crm-grid">' + accounts.map(a => {
+      const isIrma  = a.owner === 'Irma';
+      const isEproc = (a.status||'').toLowerCase().includes('eproc');
+      const badge   = isIrma ? '<span class="oi">Irma</span>' : '<span class="oj">Jordan</span>';
+      const contacts = (a.contacts||[]).map(c => {
+        const role  = c.role ? ' <span style="color:var(--text-muted);font-size:10px;">· ' + c.role + '</span>' : '';
+        const phone = c.email
+          ? '<a href="mailto:' + c.email + '" style="color:var(--primary-light);text-decoration:none;font-size:11px;">✉ ' + c.email + '</a>'
+          : (c.phone && c.phone !== '—' ? '<span style="font-family:monospace;font-size:11px;">📞 ' + c.phone + '</span>' : '—');
+        return '<div class="crm-contact-row">'
+          + '<div style="flex:1;min-width:0;"><span style="font-size:12px;font-weight:600;">' + (c.name||'—') + '</span>' + role + '</div>'
+          + '<div style="white-space:nowrap;">' + phone + '</div>'
+          + '</div>';
+      }).join('');
+
+      return '<div class="crm-card ' + (isIrma ? 'irma' : 'jordan') + '">'
+        + '<div class="crm-top">'
+        + '<div class="crm-no" style="' + (isIrma ? 'background:var(--danger);' : '') + '">' + a.sort_order + '</div>'
+        + '<div class="crm-name">' + a.company + '</div>'
+        + '<span class="cstat-pill ' + (isEproc ? 'eproc' : '') + '">' + (a.status||'—') + '</span>'
+        + '</div>'
+        + '<div class="crm-body">'
+        + '<div class="crm-row"><span class="crm-lbl">Idea</span><span class="crm-val">' + (a.idea||'—') + '</span></div>'
+        + '<div class="crm-row"><span class="crm-lbl">Sector</span><span class="crm-val" style="color:var(--text-muted);">' + (a.subsector||'—') + '</span></div>'
+        + '<div class="crm-row"><span class="crm-lbl">Next</span><span class="crm-val" style="font-size:11px;color:var(--text-secondary);">' + (a.nextstep||'—') + '</span></div>'
+        + (contacts ? '<div style="margin-top:8px;"><div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">👤 Contacts</div>' + contacts + '</div>' : '')
+        + '<div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;">'
+        + '<span style="font-size:11px;color:var(--text-muted);">' + (a.synthesis||'') + '</span>'
+        + badge
+        + '</div>'
+        + '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:6px;justify-content:flex-end;">'
+        + '<button onclick="openEditInquiry(' + a.id + ')" style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;color:var(--primary);font-family:DM Sans,sans-serif;">✏️ Edit</button>'
+        + '<button onclick="deleteInquiry(' + a.id + ',\'' + a.company.replace(/'/g,"\'") + '\')" style="background:none;border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;color:var(--danger);font-family:DM Sans,sans-serif;">🗑 Delete</button>'
+        + '</div>'
+        + '</div>'
+        + '</div>';
+    }).join('') + '</div>');
 
     // Pipeline connection table
-    document.getElementById('crmPipelineTable').innerHTML = accounts.map(a => `
-      <tr>
-        <td><b>${a.company}</b></td>
-        <td>${a.pipeline.total_deals} deals (${a.pipeline.lost_deals} lost · ${a.pipeline.active_deals} active)</td>
-        <td class="num">${fmtRp(a.pipeline.active_revenue||0)}</td>
-        <td class="num">${fmtRp(a.pipeline.active_margin||0)}</td>
-        <td><span class="sb sq">Active</span></td>
-      </tr>`).join('');
+    const linked2 = accounts.filter(a => parseInt(a.pipeline && a.pipeline.total_deals || 0) > 0);
+    htm('crmPipelineTable', linked2.length
+      ? linked2.map(a =>
+          '<tr>'
+          + '<td><b>' + a.company + '</b></td>'
+          + '<td>' + a.pipeline.total_deals + ' deals (' + a.pipeline.lost_deals + ' lost · ' + a.pipeline.active_deals + ' active)</td>'
+          + '<td class="num">' + fmtRp(a.pipeline.active_revenue||0) + '</td>'
+          + '<td class="num">' + fmtRp(a.pipeline.active_margin||0)  + '</td>'
+          + '<td><span class="sb sq">Active</span></td>'
+          + '</tr>'
+        ).join('')
+      : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:16px;">No pipeline links yet</td></tr>'
+    );
 
-  } catch(e) { console.error('P4 load error', e); }
+  } catch (e) {
+    console.error('P4 error:', e);
+    htm('crmCards', renderError(e, 'CRM Accounts'));
+  }
 }
 
-// ─── P5: SALES ACTIVITY ──────────────────────────────────────
-
+// ═══════════════════════════════════════════════════════════════
+// P5 — SALES ACTIVITY
+// ═══════════════════════════════════════════════════════════════
 let _activitiesData = [];
 
 async function loadP5() {
   try {
-    const activities = await fetch('/api/activities').then(r=>r.json());
-    _activitiesData  = activities;
-    renderActivitiesTable(activities);
-  } catch(e) { console.error('P5 load error', e); }
+    _activitiesData = await api('/api/activities');
+    renderActivitiesTable(_activitiesData);
+  } catch (e) {
+    console.error('P5 error:', e);
+    htm('activitiesContent', renderError(e, 'Sales Activity'));
+  }
 }
 
 function renderActivitiesTable(data) {
-  if (data.length === 0) {
-    document.getElementById('activitiesContent').innerHTML = `
-      <div class="empty">
-        <div class="eicon">📋</div>
-        <div class="etitle">No Activity Records Yet</div>
-        <div class="edesc">Click "+ Add Activity" to track your first sales activity.</div>
-      </div>`;
+  if (!data.length) {
+    htm('activitiesContent',
+      '<div class="empty">'
+      + '<div class="eicon">📋</div>'
+      + '<div class="etitle">No Activity Records Yet</div>'
+      + '<div class="edesc">Click "+ Add Activity" to track your first sales activity.</div>'
+      + '</div>'
+    );
     return;
   }
-  document.getElementById('activitiesContent').innerHTML = `
-    <div class="tscroll">
-      <table class="dt">
-        <thead><tr>
-          <th>Date</th><th>Sales Person</th><th>Customer Visited</th>
-          <th class="num">Calls</th><th class="num">Meetings</th>
-          <th class="num">Quotations</th><th class="num">New Opps.</th>
-          <th class="num">Deals Closed</th><th>Notes</th><th></th>
-        </tr></thead>
-        <tbody>${data.map(r=>`<tr class="activity-row">
-          <td style="white-space:nowrap;">${fmtDate(r.activity_date)}</td>
-          <td>${r.sales_person==='Jordan'?'<span class="oj">Jordan</span>':r.sales_person==='Irma'?'<span class="oi">Irma</span>':r.sales_person}</td>
-          <td>${r.customer_visited||'—'}</td>
-          <td class="num">${r.calls_made}</td>
-          <td class="num">${r.meetings}</td>
-          <td class="num">${r.quotations_sent}</td>
-          <td class="num">${r.new_opportunities}</td>
-          <td class="num">${r.deals_closed}</td>
-          <td style="max-width:200px;font-size:12px;">${r.notes||'—'}</td>
-          <td><button class="btn btn-ghost btn-sm" onclick="deleteActivity(${r.id})" style="color:var(--danger);">🗑</button></td>
-        </tr>`).join('')}</tbody>
-      </table>
-    </div>`;
+  htm('activitiesContent',
+    '<div class="tscroll"><table class="dt">'
+    + '<thead><tr><th>Date</th><th>Sales Person</th><th>Customer Visited</th>'
+    + '<th class="num">Calls</th><th class="num">Meetings</th>'
+    + '<th class="num">Quotations</th><th class="num">New Opps.</th>'
+    + '<th class="num">Deals Closed</th><th>Notes</th><th></th></tr></thead>'
+    + '<tbody>' + data.map(r =>
+        '<tr>'
+        + '<td style="white-space:nowrap;">' + fmtDate(r.activity_date) + '</td>'
+        + '<td>' + (r.sales_person === 'Jordan' ? '<span class="oj">Jordan</span>' : r.sales_person === 'Irma' ? '<span class="oi">Irma</span>' : (r.sales_person||'')) + '</td>'
+        + '<td>' + (r.customer_visited||'—') + '</td>'
+        + '<td class="num">' + r.calls_made + '</td>'
+        + '<td class="num">' + r.meetings + '</td>'
+        + '<td class="num">' + r.quotations_sent + '</td>'
+        + '<td class="num">' + r.new_opportunities + '</td>'
+        + '<td class="num">' + r.deals_closed + '</td>'
+        + '<td style="max-width:200px;font-size:12px;">' + (r.notes||'—') + '</td>'
+        + '<td><button class="btn btn-ghost btn-sm" onclick="deleteActivity(' + r.id + ')" style="color:var(--danger);">🗑</button></td>'
+        + '</tr>'
+      ).join('') + '</tbody></table></div>'
+  );
 }
 
-function openAddActivity() { document.getElementById('activityModal').classList.add('open'); }
-function closeActivityModal() { document.getElementById('activityModal').classList.remove('open'); }
+function openAddActivity()   { $('activityModal').classList.add('open'); }
+function closeActivityModal(){ $('activityModal').classList.remove('open'); }
 
 async function saveActivity() {
   const body = {
-    activity_date:    document.getElementById('af_date').value,
-    sales_person:     document.getElementById('af_person').value,
-    customer_visited: document.getElementById('af_customer').value,
-    calls_made:       parseInt(document.getElementById('af_calls').value)||0,
-    meetings:         parseInt(document.getElementById('af_meetings').value)||0,
-    quotations_sent:  parseInt(document.getElementById('af_quotations').value)||0,
-    new_opportunities:parseInt(document.getElementById('af_opps').value)||0,
-    deals_closed:     parseInt(document.getElementById('af_deals').value)||0,
-    notes:            document.getElementById('af_notes').value,
+    activity_date:     $('af_date').value,
+    sales_person:      $('af_person').value,
+    customer_visited:  $('af_customer').value,
+    calls_made:        parseInt($('af_calls').value)      || 0,
+    meetings:          parseInt($('af_meetings').value)   || 0,
+    quotations_sent:   parseInt($('af_quotations').value) || 0,
+    new_opportunities: parseInt($('af_opps').value)       || 0,
+    deals_closed:      parseInt($('af_deals').value)      || 0,
+    notes:             $('af_notes').value,
   };
-  if (!body.activity_date || !body.sales_person) {
-    showToast('Date and Sales Person are required','error');
-    return;
-  }
+  if (!body.activity_date || !body.sales_person) { showToast('Date and Sales Person are required', 'error'); return; }
   try {
-    await fetch('/api/activities', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
-    document.getElementById('activityForm').reset();
+    const r = await fetch('/api/activities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('Save failed: ' + r.status);
+    $('activityForm').reset();
     closeActivityModal();
     await loadP5();
     showToast('Activity logged');
-  } catch(e) { showToast('Save failed','error'); }
+  } catch (e) { showToast(e.message, 'error'); }
 }
 
 async function deleteActivity(id) {
   if (!confirm('Delete this activity?')) return;
   try {
-    await fetch('/api/activities/'+id, { method:'DELETE' });
+    await fetch('/api/activities/' + id, { method: 'DELETE' });
     await loadP5();
     showToast('Activity deleted');
-  } catch(e) { showToast('Delete failed','error'); }
+  } catch (e) { showToast('Delete failed', 'error'); }
 }
 
-// ─── PX: EQUIPMENT MRO MODEL ─────────────────────────────────
-
+// ═══════════════════════════════════════════════════════════════
+// PX — EQUIPMENT MRO
+// ═══════════════════════════════════════════════════════════════
 let _mroData = [];
 
 async function loadPX() {
   try {
-    const [mro, summary] = await Promise.all([
-      fetch('/api/mro').then(r=>r.json()),
-      fetch('/api/mro/summary').then(r=>r.json()),
-    ]);
-    _mroData = mro;
-
-    document.getElementById('mc-mro-entries').textContent = summary.entries;
-    document.getElementById('mc-mro-total').textContent   = (parseFloat(summary.total_demand_t)||0).toFixed(2) + ' T';
-
-    renderMROTable(mro);
-  } catch(e) { console.error('PX load error', e); }
+    const [mro, summary] = await Promise.all([api('/api/mro'), api('/api/mro/summary')]);
+    _mroData = mro || [];
+    txt('mc-mro-entries', summary.entries || 0);
+    txt('mc-mro-total',   (parseFloat(summary.total_demand_t) || 0).toFixed(2) + ' T');
+    renderMROTable(_mroData);
+  } catch (e) {
+    console.error('PX error:', e);
+    htm('mroContent', renderError(e, 'Equipment MRO'));
+  }
 }
 
 function renderMROTable(data) {
-  if (data.length === 0) {
-    document.getElementById('mroContent').innerHTML = `
-      <div class="empty">
-        <div class="eicon">⚙️</div>
-        <div class="etitle">MRO Model — Awaiting Data Entry</div>
-        <div class="edesc">Calculates annual wear part demand based on equipment type, quantity, and replacement cycles.</div>
-        <div style="margin-top:24px;background:var(--surface2);border-radius:var(--radius);padding:20px;text-align:left;max-width:660px;margin:24px auto 0;">
-          <div style="font-size:13px;font-weight:600;margin-bottom:12px;color:var(--text-secondary);">Model Input Fields</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
-            ${['🏭 Customer','📍 Site','🚜 Equipment Type','🔢 Equipment Qty','🔩 Wear Part','📅 Replacement Cycle (Mo.)','⚖️ Plate Weight / Repl. (kg)','📊 Est. Annual Demand (T)','📝 Notes']
-              .map(f=>`<div style="background:var(--surface);padding:8px 12px;border-radius:6px;font-size:12px;border:1px solid var(--border);">${f}</div>`).join('')}
-          </div>
-          <div style="margin-top:14px;padding:12px;background:#E3F0FF;border-radius:8px;font-size:12px;color:var(--primary);">
-            💡 <b>Formula:</b> Annual Demand (T) = (Equipment Qty × Plate Weight × 12 / Cycle Months) / 1000
-          </div>
-        </div>
-      </div>`;
+  if (!data.length) {
+    htm('mroContent',
+      '<div class="empty">'
+      + '<div class="eicon">⚙️</div>'
+      + '<div class="etitle">MRO Model — Awaiting Data Entry</div>'
+      + '<div class="edesc">Calculates annual wear part demand based on equipment type, quantity, and replacement cycles.</div>'
+      + '<div style="margin-top:16px;padding:12px;background:#E3F0FF;border-radius:8px;font-size:12px;color:var(--primary);max-width:500px;margin:16px auto 0;">'
+      + '💡 <b>Formula:</b> Annual Demand (T) = (Equipment Qty × Plate Weight × 12 / Cycle Months) / 1000'
+      + '</div>'
+      + '</div>'
+    );
     return;
   }
-  document.getElementById('mroContent').innerHTML = `
-    <div class="tscroll">
-      <table class="dt">
-        <thead><tr>
-          <th>Customer</th><th>Site</th><th>Equipment Type</th>
-          <th class="num">Qty</th><th>Wear Part</th>
-          <th class="num">Cycle (Mo.)</th><th class="num">Weight (kg)</th>
-          <th class="num">Est. Annual (T)</th><th>Notes</th><th></th>
-        </tr></thead>
-        <tbody>${data.map(r=>`<tr>
-          <td>${r.customer||'—'}</td>
-          <td>${r.site||'—'}</td>
-          <td>${r.equipment_type||'—'}</td>
-          <td class="num">${r.equipment_qty}</td>
-          <td>${r.wear_part||'—'}</td>
-          <td class="num">${r.replacement_cycle_months}</td>
-          <td class="num">${fmtN(r.plate_weight_kg)}</td>
-          <td class="num mro-calc-field">${parseFloat(r.est_annual_demand_t).toFixed(3)}</td>
-          <td style="font-size:12px;">${r.notes||'—'}</td>
-          <td style="white-space:nowrap;">
-            <button class="btn btn-ghost btn-sm" onclick="openEditMRO(${r.id})">✏️</button>
-            <button class="btn btn-ghost btn-sm" onclick="deleteMRO(${r.id})" style="color:var(--danger);">🗑</button>
-          </td>
-        </tr>`).join('')}
-        <tr style="background:var(--surface2);">
-          <td colspan="7" style="font-weight:700;color:var(--text-secondary);">TOTAL ESTIMATED ANNUAL DEMAND</td>
-          <td class="num mro-calc-field">${data.reduce((s,r)=>s+parseFloat(r.est_annual_demand_t),0).toFixed(3)} T</td>
-          <td colspan="2"></td>
-        </tr>
-        </tbody>
-      </table>
-    </div>`;
+  const total = data.reduce((s, r) => s + (parseFloat(r.est_annual_demand_t) || 0), 0);
+  htm('mroContent',
+    '<div class="tscroll"><table class="dt">'
+    + '<thead><tr><th>Customer</th><th>Site</th><th>Equipment Type</th>'
+    + '<th class="num">Qty</th><th>Wear Part</th>'
+    + '<th class="num">Cycle (Mo.)</th><th class="num">Weight (kg)</th>'
+    + '<th class="num">Est. Annual (T)</th><th>Notes</th><th></th></tr></thead>'
+    + '<tbody>' + data.map(r =>
+        '<tr>'
+        + '<td>' + (r.customer||'—') + '</td>'
+        + '<td>' + (r.site||'—') + '</td>'
+        + '<td>' + (r.equipment_type||'—') + '</td>'
+        + '<td class="num">' + r.equipment_qty + '</td>'
+        + '<td>' + (r.wear_part||'—') + '</td>'
+        + '<td class="num">' + r.replacement_cycle_months + '</td>'
+        + '<td class="num">' + fmtN(r.plate_weight_kg) + '</td>'
+        + '<td class="num mro-calc-field">' + (parseFloat(r.est_annual_demand_t)||0).toFixed(3) + '</td>'
+        + '<td style="font-size:12px;">' + (r.notes||'—') + '</td>'
+        + '<td style="white-space:nowrap;">'
+        + '<button class="btn btn-ghost btn-sm" onclick="openEditMRO(' + r.id + ')">✏️</button> '
+        + '<button class="btn btn-ghost btn-sm" onclick="deleteMRO(' + r.id + ')" style="color:var(--danger);">🗑</button>'
+        + '</td></tr>'
+      ).join('')
+    + '<tr style="background:var(--surface2);">'
+    + '<td colspan="7" style="font-weight:700;color:var(--text-secondary);">TOTAL EST. ANNUAL DEMAND</td>'
+    + '<td class="num mro-calc-field">' + total.toFixed(3) + ' T</td>'
+    + '<td colspan="2"></td>'
+    + '</tr>'
+    + '</tbody></table></div>'
+  );
 }
 
-function openAddMRO()  { document.getElementById('mroForm').reset(); document.getElementById('mroFormId').value=''; document.getElementById('mroModal').classList.add('open'); }
-function closeMROModal() { document.getElementById('mroModal').classList.remove('open'); }
+function openAddMRO() {
+  $('mroForm').reset();
+  $('mroFormId').value = '';
+  txt('mroModalTitle', 'Add MRO Entry');
+  $('mroModal').classList.add('open');
+  updateMROPreview();
+}
+function closeMROModal() { $('mroModal').classList.remove('open'); }
 
 async function openEditMRO(id) {
-  const r = _mroData.find(x=>x.id===id);
+  const r = _mroData.find(x => x.id === id);
   if (!r) return;
-  document.getElementById('mroFormId').value                     = r.id;
-  document.getElementById('mf_customer').value                   = r.customer||'';
-  document.getElementById('mf_site').value                       = r.site||'';
-  document.getElementById('mf_equipment_type').value             = r.equipment_type||'';
-  document.getElementById('mf_equipment_qty').value              = r.equipment_qty||0;
-  document.getElementById('mf_wear_part').value                  = r.wear_part||'';
-  document.getElementById('mf_replacement_cycle_months').value   = r.replacement_cycle_months||12;
-  document.getElementById('mf_plate_weight_kg').value            = r.plate_weight_kg||0;
-  document.getElementById('mf_notes').value                      = r.notes||'';
-  document.getElementById('mroModal').classList.add('open');
+  $('mroFormId').value    = r.id;
+  $('mf_customer').value  = r.customer || '';
+  $('mf_site').value      = r.site     || '';
+  $('mf_equipment_type').value = r.equipment_type || '';
+  $('mf_equipment_qty').value  = r.equipment_qty  || 0;
+  $('mf_wear_part').value      = r.wear_part || '';
+  $('mf_cycle').value          = r.replacement_cycle_months || 12;
+  $('mf_weight').value         = r.plate_weight_kg || 0;
+  $('mf_notes').value          = r.notes || '';
+  txt('mroModalTitle', 'Edit MRO Entry');
+  $('mroModal').classList.add('open');
   updateMROPreview();
 }
 
 function updateMROPreview() {
-  const qty   = parseInt(document.getElementById('mf_equipment_qty').value)||0;
-  const wt    = parseFloat(document.getElementById('mf_plate_weight_kg').value)||0;
-  const cycle = parseFloat(document.getElementById('mf_replacement_cycle_months').value)||12;
-  const demand = cycle>0 ? (qty * wt * 12 / cycle / 1000).toFixed(4) : '0.0000';
-  document.getElementById('mf_demand_preview').textContent = `Est. Annual Demand: ${demand} T`;
+  const qty   = parseInt($('mf_equipment_qty').value)  || 0;
+  const wt    = parseFloat($('mf_weight').value)        || 0;
+  const cycle = parseFloat($('mf_cycle').value)         || 12;
+  const demand = cycle > 0 ? (qty * wt * 12 / cycle / 1000).toFixed(4) : '0.0000';
+  txt('mf_demand_preview', 'Est. Annual Demand: ' + demand + ' T');
 }
 
 async function saveMRO() {
-  const id   = document.getElementById('mroFormId').value;
+  const id   = $('mroFormId').value;
   const body = {
-    customer:                  document.getElementById('mf_customer').value,
-    site:                      document.getElementById('mf_site').value,
-    equipment_type:            document.getElementById('mf_equipment_type').value,
-    equipment_qty:             parseInt(document.getElementById('mf_equipment_qty').value)||0,
-    wear_part:                 document.getElementById('mf_wear_part').value,
-    replacement_cycle_months:  parseFloat(document.getElementById('mf_replacement_cycle_months').value)||12,
-    plate_weight_kg:           parseFloat(document.getElementById('mf_plate_weight_kg').value)||0,
-    notes:                     document.getElementById('mf_notes').value,
+    customer:                 $('mf_customer').value,
+    site:                     $('mf_site').value,
+    equipment_type:           $('mf_equipment_type').value,
+    equipment_qty:            parseInt($('mf_equipment_qty').value) || 0,
+    wear_part:                $('mf_wear_part').value,
+    replacement_cycle_months: parseFloat($('mf_cycle').value)  || 12,
+    plate_weight_kg:          parseFloat($('mf_weight').value)  || 0,
+    notes:                    $('mf_notes').value,
   };
   try {
-    const url = id ? `/api/mro/${id}` : '/api/mro';
-    await fetch(url, { method: id?'PUT':'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
+    const url = id ? '/api/mro/' + id : '/api/mro';
+    const r   = await fetch(url, { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('Save failed: ' + r.status);
     closeMROModal();
     await loadPX();
     showToast(id ? 'MRO entry updated' : 'MRO entry added');
-  } catch(e) { showToast('Save failed','error'); }
+  } catch (e) { showToast(e.message, 'error'); }
 }
 
 async function deleteMRO(id) {
   if (!confirm('Delete this MRO entry?')) return;
   try {
-    await fetch('/api/mro/'+id, { method:'DELETE' });
+    await fetch('/api/mro/' + id, { method: 'DELETE' });
     await loadPX();
     showToast('MRO entry deleted');
-  } catch(e) { showToast('Delete failed','error'); }
+  } catch (e) { showToast('Delete failed', 'error'); }
 }
 
-// ─── INIT ────────────────────────────────────────────────────
 
-document.addEventListener('DOMContentLoaded', () => {
-  // Set current date
+// ═══════════════════════════════════════════════════════════════
+// P4 — ADD / EDIT INQUIRY
+// ═══════════════════════════════════════════════════════════════
+
+let _contactRowCount = 0;
+
+function openAddInquiry() {
+  $('inquiryForm').reset();
+  $('iq_id').value = '';
+  txt('inquiryModalTitle', 'Add New Inquiry');
+  _contactRowCount = 0;
+  htm('contactRows', '');
+  addContactRow(); // start with 1 blank contact row
+  $('inquiryModal').classList.add('open');
+}
+
+function openEditInquiry(id) {
+  // Find account from cached data
+  api('/api/crm/accounts')
+    .then(function(accounts) {
+      const a = accounts.find(function(x) { return x.id === id; });
+      if (!a) return;
+      $('iq_id').value         = a.id;
+      $('iq_company').value    = a.company    || '';
+      $('iq_owner').value      = a.owner      || 'Jordan';
+      $('iq_status').value     = a.status     || 'On-going 1 Inquiry';
+      $('iq_idea').value       = a.idea       || '';
+      $('iq_subsector').value  = a.subsector  || '';
+      $('iq_synthesis').value  = a.synthesis  || '';
+      $('iq_nextstep').value   = a.nextstep   || '';
+
+      // Rebuild contact rows from existing contacts
+      _contactRowCount = 0;
+      htm('contactRows', '');
+      const contacts = a.contacts || [];
+      if (contacts.length) {
+        contacts.forEach(function(c) { addContactRow(c); });
+      } else {
+        addContactRow();
+      }
+
+      txt('inquiryModalTitle', 'Edit Inquiry');
+      $('inquiryModal').classList.add('open');
+    })
+    .catch(function(e) { showToast('Could not load account: ' + e.message, 'error'); });
+}
+
+function closeInquiryModal() { $('inquiryModal').classList.remove('open'); }
+
+function addContactRow(prefill) {
+  _contactRowCount++;
+  const idx  = _contactRowCount;
+  const rowId = 'contact-row-' + idx;
+  const div = document.createElement('div');
+  div.id = rowId;
+  div.style.cssText = 'display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:8px;padding:10px;background:var(--surface2);border-radius:8px;';
+  div.innerHTML =
+    '<div>'
+    + '<label style="font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:4px;">Name</label>'
+    + '<input type="text" class="form-input" id="c_name_' + idx + '" placeholder="Contact name" value="' + ((prefill && prefill.name) ? prefill.name : '') + '">'
+    + '</div>'
+    + '<div>'
+    + '<label style="font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:4px;">Role / Title</label>'
+    + '<input type="text" class="form-input" id="c_role_' + idx + '" placeholder="e.g. SCM Manager" value="' + ((prefill && prefill.role) ? prefill.role : '') + '">'
+    + '</div>'
+    + '<div>'
+    + '<label style="font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;display:block;margin-bottom:4px;">Phone / Email</label>'
+    + '<input type="text" class="form-input" id="c_phone_' + idx + '" placeholder="0812-xxxx or email@..." value="' + ((prefill && (prefill.phone || prefill.email)) ? (prefill.phone || prefill.email) : '') + '">'
+    + '</div>'
+    + '<button type="button" onclick="removeContactRow(' + idx + ')" style="background:none;border:1px solid var(--border);border-radius:6px;width:32px;height:32px;cursor:pointer;color:var(--danger);font-size:14px;display:flex;align-items:center;justify-content:center;" title="Remove contact">✕</button>';
+  $('contactRows').appendChild(div);
+}
+
+function removeContactRow(idx) {
+  const row = $('contact-row-' + idx);
+  if (row) row.remove();
+}
+
+function collectContacts() {
+  const contacts = [];
+  // Find all contact rows
+  const rows = $('contactRows').querySelectorAll('[id^="contact-row-"]');
+  rows.forEach(function(row) {
+    const idx   = row.id.replace('contact-row-','');
+    const name  = ($('c_name_'  + idx) || {}).value || '';
+    const role  = ($('c_role_'  + idx) || {}).value || '';
+    const phone = ($('c_phone_' + idx) || {}).value || '';
+    // Detect if phone field is email
+    const isEmail = phone.includes('@');
+    if (name || phone) {
+      contacts.push({
+        name:  name  || null,
+        role:  role  || null,
+        phone: isEmail ? null : (phone || null),
+        email: isEmail ? phone : null,
+      });
+    }
+  });
+  return contacts;
+}
+
+async function saveInquiry() {
+  const id = $('iq_id').value;
+  const body = {
+    company:   $('iq_company').value.trim(),
+    owner:     $('iq_owner').value,
+    status:    $('iq_status').value,
+    idea:      $('iq_idea').value.trim()      || null,
+    subsector: $('iq_subsector').value.trim() || null,
+    synthesis: $('iq_synthesis').value.trim() || null,
+    nextstep:  $('iq_nextstep').value.trim()  || null,
+    contacts:  collectContacts(),
+  };
+
+  if (!body.company) { showToast('Company name is required', 'error'); return; }
+
+  const saveBtn = $('inquirySaveBtn');
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Saving…';
+
+  try {
+    const url    = id ? '/api/crm/accounts/' + id : '/api/crm/accounts';
+    const method = id ? 'PUT' : 'POST';
+    const res    = await fetch(url, {
+      method: method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || 'Save failed: ' + res.status);
+    }
+    closeInquiryModal();
+    await loadP4();
+    showToast(id ? 'Inquiry updated' : 'New inquiry added — ' + body.company);
+  } catch (e) {
+    showToast(e.message, 'error');
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Save Inquiry';
+  }
+}
+
+async function deleteInquiry(id, company) {
+  if (!confirm('Delete inquiry for ' + company + '? This cannot be undone.')) return;
+  try {
+    const res = await fetch('/api/crm/accounts/' + id, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Delete failed: ' + res.status);
+    await loadP4();
+    showToast('Inquiry deleted — ' + company);
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', function () {
+  // Set date
   const now = new Date();
-  document.getElementById('headerDate').textContent = '📅 ' + now.toLocaleDateString('en-US',{month:'short',year:'numeric'});
+  txt('headerDate', '📅 ' + now.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }));
 
   // Close modals on overlay click
-  document.querySelectorAll('.modal-overlay').forEach(el => {
-    el.addEventListener('click', e => { if (e.target===el) el.classList.remove('open'); });
+  document.querySelectorAll('.modal-overlay').forEach(function (el) {
+    el.addEventListener('click', function (e) {
+      if (e.target === el) el.classList.remove('open');
+    });
   });
+
+  // DB status banner — only alert for seed tables, not user-input tables
+  fetch('/api/db-status')
+    .then(function (r) { return r.json(); })
+    .then(function (status) {
+      if (!status.seeded) {
+        // Find which SEED tables are empty (not user tables like sales_activities/mro_models)
+        const userTables = status.user_tables || ['sales_activities','mro_models'];
+        const empty = Object.entries(status.tables)
+          .filter(function (e) { return e[1] === 0 && !userTables.includes(e[0]); })
+          .map(function (e) { return e[0]; });
+        if (!empty.length) return; // only user tables empty — that's fine
+        const banner = document.createElement('div');
+        banner.style.cssText = 'position:fixed;bottom:0;left:0;right:0;background:#C8392B;color:white;padding:10px 20px;font-size:12px;font-family:monospace;z-index:9999;display:flex;align-items:center;justify-content:space-between;';
+        const info = document.createElement('span');
+        info.innerHTML = '⚠️ <b>DB not fully seeded.</b> Empty tables: ' + empty.join(', ') + ' — Run: <code style="background:rgba(0,0,0,0.3);padding:2px 6px;border-radius:3px;">node db/migrate.js &amp;&amp; node db/seed.js</code>';
+        const btn  = document.createElement('button');
+        btn.textContent = 'Dismiss';
+        btn.style.cssText = 'background:none;border:1px solid rgba(255,255,255,0.5);color:white;padding:2px 8px;border-radius:4px;cursor:pointer;font-size:11px;margin-left:16px;';
+        btn.onclick = function () { banner.remove(); };
+        banner.appendChild(info);
+        banner.appendChild(btn);
+        document.body.appendChild(banner);
+      }
+    })
+    .catch(function () {});
 
   // Load first page
   loadP1();

@@ -68,14 +68,15 @@ CREATE TABLE IF NOT EXISTS heavy_equipment_suppliers (
 );
 
 CREATE TABLE IF NOT EXISTS project_owners (
-  id               SERIAL PRIMARY KEY,
-  sort_order       VARCHAR(5),
-  company_name     VARCHAR(200) NOT NULL,
-  commodity        VARCHAR(100),
-  site_mine        VARCHAR(200),
-  common_size      TEXT,
-  application_notes TEXT,
-  created_at       TIMESTAMPTZ DEFAULT NOW()
+  id                 SERIAL PRIMARY KEY,
+  sort_order         INT NOT NULL DEFAULT 0,
+  sort_order_label   VARCHAR(5),
+  company_name       VARCHAR(200) NOT NULL,
+  commodity          VARCHAR(100),
+  site_mine          VARCHAR(200),
+  common_size        TEXT,
+  application_notes  TEXT,
+  created_at         TIMESTAMPTZ DEFAULT NOW()
 );
 
 -- ============================================================
@@ -153,7 +154,9 @@ CREATE TABLE IF NOT EXISTS crm_accounts (
   sort_order  INT NOT NULL,
   company     VARCHAR(200) NOT NULL UNIQUE,
   idea        TEXT,
+  subsector   TEXT,
   synthesis   TEXT,
+  nextstep    TEXT,
   status      VARCHAR(100),
   owner       VARCHAR(100),
   created_at  TIMESTAMPTZ DEFAULT NOW(),
@@ -255,3 +258,12 @@ CREATE OR REPLACE TRIGGER trg_crm_updated
 CREATE OR REPLACE TRIGGER trg_mro_updated
   BEFORE UPDATE ON mro_models
   FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+
+-- ============================================================
+-- v2 MIGRATIONS (safe to run on existing DB — all use IF NOT EXISTS)
+-- ============================================================
+ALTER TABLE crm_accounts             ADD COLUMN IF NOT EXISTS subsector        TEXT;
+ALTER TABLE crm_accounts             ADD COLUMN IF NOT EXISTS nextstep         TEXT;
+ALTER TABLE project_owners           ADD COLUMN IF NOT EXISTS sort_order_label VARCHAR(5);
+ALTER TABLE heavy_equipment_suppliers ADD COLUMN IF NOT EXISTS common_size     TEXT;
+ALTER TABLE heavy_equipment_suppliers ADD COLUMN IF NOT EXISTS type_of_vehicle TEXT;

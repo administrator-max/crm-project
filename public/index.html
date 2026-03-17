@@ -3,12 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Gunung Prisma — CRM Project Dashboard</title>
+<title>Gunung Prisma — CRM Dashboard 2026</title>
 <link rel="stylesheet" href="/css/styles.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
 <body>
 
+<!-- HEADER -->
 <header class="header">
   <div class="header-logo">
     <div class="logo-icon">
@@ -21,7 +22,7 @@
     </div>
     <div>
       <div class="header-title">Gunung <span>Prisma</span></div>
-      <div class="header-sub">CRM Intelligence Dashboard</div>
+      <div class="header-sub">CRM Intelligence Dashboard · v2</div>
     </div>
   </div>
   <div class="hbadge">
@@ -30,20 +31,21 @@
   </div>
 </header>
 
+<!-- NAV -->
 <nav class="nav-tabs">
   <div class="tab active" onclick="showPage('p1')" id="tab-p1"><span>🗺️</span> Market Blueprint</div>
   <div class="tab" onclick="showPage('p2')" id="tab-p2"><span>🔩</span> Product Grade</div>
-  <div class="tab" onclick="showPage('p3')" id="tab-p3"><span>📊</span> Sales Pipeline <span class="tbadge" id="badge-p3">15</span></div>
-  <div class="tab" onclick="showPage('p4')" id="tab-p4"><span>🤝</span> Customer Relationship <span class="tbadge">2</span></div>
+  <div class="tab" onclick="showPage('p3')" id="tab-p3"><span>📊</span> Sales Pipeline <span class="tbadge" id="badge-p3">—</span></div>
+  <div class="tab" onclick="showPage('p4')" id="tab-p4"><span>🤝</span> Customer Relationship <span class="tbadge orange" id="badge-p4">—</span></div>
   <div class="tab" onclick="showPage('p5')" id="tab-p5"><span>📋</span> Sales Activity</div>
   <div class="tab" onclick="showPage('px')" id="tab-px"><span>⚙️</span> Equipment MRO</div>
 </nav>
 
 <div class="main">
 
-<!-- ══════════════════════════════════════════════════════════════
+<!-- ═══════════════════════════════════
      P1 — MARKET BLUEPRINT
-     ══════════════════════════════════════════════════════════════ -->
+═══════════════════════════════════ -->
 <div class="page active" id="page-p1">
   <div class="ph">
     <div>
@@ -52,203 +54,214 @@
     </div>
   </div>
 
-  <div class="mgrid" style="grid-template-columns:repeat(4,1fr);">
-    <div class="mc">
-      <div class="micon">🏭</div>
-      <div class="mlbl">Global Manufacturers</div>
-      <div class="mval" id="mc-global-mfr">—</div>
-      <div class="msub">Brands tracked globally</div>
+  <!-- 6 KPI cards -->
+  <div class="mgrid" style="grid-template-columns:repeat(6,1fr);">
+    <div class="mc"><div class="micon">🌐</div><div class="mlbl">Global Mfr.</div><div class="mval" id="mc-global-mfr">—</div><div class="msub">Brands tracked</div></div>
+    <div class="mc"><div class="micon">🇨🇳</div><div class="mlbl">China Mfr.</div><div class="mval" id="mc-china-mfr">—</div><div class="msub">Mills in China</div></div>
+    <div class="mc accent"><div class="micon">🚢</div><div class="mlbl">Trading Offices</div><div class="mval" id="mc-trading-offices">—</div><div class="msub" id="mc-trading-vol">— MT total vol.</div></div>
+    <div class="mc teal"><div class="micon">🏗️</div><div class="mlbl">OEM / Fab / Distr.</div><div class="mval sm" id="mc-stockist-counts">—/—/—</div><div class="msub" id="mc-stockist-sub">Loading…</div></div>
+    <div class="mc success"><div class="micon">🚜</div><div class="mlbl">HE Suppliers</div><div class="mval" id="mc-he-count">—</div><div class="msub" id="mc-he-ow">OW — MT</div></div>
+    <div class="mc danger"><div class="micon">⛏️</div><div class="mlbl">Project Owners</div><div class="mval" id="mc-project-owners">—</div><div class="msub">Mining end-users</div></div>
+  </div>
+
+  <!-- Cluster 1: Supply Side -->
+  <div class="cluster-header">
+    <div class="cluster-pill" style="background:var(--primary);">⚙️ Cluster 1 — Supply Side</div>
+    <div class="cluster-line" style="background:linear-gradient(90deg,var(--primary),transparent);"></div>
+    <div class="cluster-desc">Global Manufacturer + Chinese Manufacturer → Trading Office</div>
+  </div>
+  <div class="g2" style="margin-bottom:20px;">
+    <div class="card">
+      <div class="ch"><div class="ct"><div class="ci">🌐</div>Global Manufacturers — 19 Brands</div><span style="font-size:11px;color:var(--text-muted);">Europe · Asia · Australia</span></div>
+      <div class="cb"><div class="mfg" id="mfrGrid"><div class="loader-wrap"><div class="loader"></div></div></div></div>
     </div>
-    <div class="mc accent">
-      <div class="micon">🚢</div>
-      <div class="mlbl">Trading Offices (ID)</div>
-      <div class="mval" id="mc-trading-offices">—</div>
-      <div class="msub" id="mc-trading-vol">Total volume: — MT</div>
-    </div>
-    <div class="mc teal">
-      <div class="micon">🏗️</div>
-      <div class="mlbl">Stockist / Fabricators / Distr.</div>
-      <div class="mval sm" id="mc-stockist-counts">— / — / —</div>
-      <div class="msub" id="mc-stockist-sub">Loading…</div>
-    </div>
-    <div class="mc success">
-      <div class="micon">🚜</div>
-      <div class="mlbl">HE Est. OW (Total)</div>
-      <div class="mval sm" id="mc-he-ow">—</div>
-      <div class="msub" id="mc-he-wrp">WRP Est. 8% = — MT/yr</div>
+    <div class="card">
+      <div class="ch"><div class="ct"><div class="ci">🇨🇳</div>Chinese Manufacturers — 8 Mills</div><span style="font-size:11px;color:var(--text-muted);">NM Brand Source</span></div>
+      <div class="cb np"><table class="dt"><thead><tr><th>#</th><th>Brand</th><th>Mill Name</th><th>City / Province</th></tr></thead><tbody id="chinaMfrBody"></tbody></table></div>
     </div>
   </div>
 
-  <div class="g6040">
+  <!-- Trading Offices -->
+  <div class="card" style="margin-bottom:28px;">
+    <div class="ch"><div class="ct"><div class="ci">📦</div>Trading Office — Market Share by Volume (MT) · 2024</div><span style="font-size:11px;color:var(--text-muted);">19 offices · Indonesia</span></div>
+    <div class="cb" id="tradingBars"><div class="loader-wrap"><div class="loader"></div></div></div>
+  </div>
+
+  <!-- Cluster 2: Stockist -->
+  <div class="cluster-header">
+    <div class="cluster-pill" style="background:var(--teal);">🏗️ Cluster 2 — Stockist Fabrication</div>
+    <div class="cluster-line" style="background:linear-gradient(90deg,var(--teal),transparent);"></div>
+    <div class="cluster-desc">OEM + Fabricator + Distributor</div>
+  </div>
+  <div class="g3" style="margin-bottom:28px;">
     <div class="card">
-      <div class="ch"><div class="ct"><div class="ci">📦</div>Trading Office — Market Share by Volume (MT)</div></div>
-      <div class="cb" id="tradingBars"><div class="loader-wrap"><div class="loader"></div></div></div>
+      <div class="ch"><div class="ct"><div class="ci">🏭</div>OEM Stockist</div><span style="font-size:11px;font-weight:700;color:var(--teal);" id="mc-oem-total">— MT</span></div>
+      <div class="cb np"><table class="dt"><thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Vol (MT)</th><th>Size</th><th>Remarks</th><th>API</th></tr></thead><tbody id="stockOEMBody"></tbody></table></div>
     </div>
     <div class="card">
-      <div class="ch"><div class="ct"><div class="ci">🚜</div>Demand Side — Heavy Equipment Suppliers 2024</div></div>
-      <div class="cb np"><div style="padding:16px;" id="heDemand"><div class="loader-wrap"><div class="loader"></div></div></div></div>
+      <div class="ch"><div class="ct"><div class="ci">🔧</div>Fabricators</div><span style="font-size:11px;font-weight:700;color:var(--teal);" id="mc-fab-total">— MT</span></div>
+      <div class="cb np"><table class="dt"><thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Vol (MT)</th><th>Size</th><th>Remarks</th><th>API</th></tr></thead><tbody id="stockFabBody"></tbody></table></div>
+    </div>
+    <div class="card">
+      <div class="ch"><div class="ct"><div class="ci">🏪</div>Distributors</div><span style="font-size:11px;font-weight:700;color:var(--teal);" id="mc-dist-total">— MT</span></div>
+      <div class="cb np"><table class="dt"><thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Vol (MT)</th><th>Size</th><th>Remarks</th><th>API</th></tr></thead><tbody id="stockDistBody"></tbody></table></div>
     </div>
   </div>
 
-  <div class="ssep" id="mfrHeader">Global Manufacturers — 19 Wear Resistance Brands</div>
-  <div class="card"><div class="cb"><div class="mfg" id="mfrGrid"><div class="loader-wrap"><div class="loader"></div></div></div></div></div>
+  <!-- Cluster 3: Demand -->
+  <div class="cluster-header">
+    <div class="cluster-pill" style="background:var(--accent);">🚜 Cluster 3 — Demand Side</div>
+    <div class="cluster-line" style="background:linear-gradient(90deg,var(--accent),transparent);"></div>
+    <div class="cluster-desc">Heavy Equipment Supplier → Project Owner (End User)</div>
+  </div>
+  <div class="card" style="margin-bottom:20px;">
+    <div class="ch"><div class="ct"><div class="ci">🚜</div>Heavy Equipment Suppliers — OW &amp; WRP Demand Estimate</div><span style="font-size:11px;font-weight:700;color:var(--success);">Est. WRP 36,904 MT/yr</span></div>
+    <div class="cb np"><table class="dt">
+      <thead><tr><th>#</th><th>Company</th><th>Brand</th><th>Common Size</th><th>Vehicle Type</th><th class="num">Est. Units (2024)</th><th class="num">OW/Unit (MT)</th><th class="num">Total OW (MT)</th><th class="num">WRP Est. 8%</th></tr></thead>
+      <tbody id="heDemandBody"></tbody>
+    </table></div>
+  </div>
+  <div class="card">
+    <div class="ch"><div class="ct"><div class="ci">⛏️</div>Project Owners — Mining End-Users</div></div>
+    <div class="cb np"><table class="dt">
+      <thead><tr><th>ID</th><th>Company</th><th>Site / Mine</th><th>Common Size</th><th>WRP Application Breakdown</th></tr></thead>
+      <tbody id="projectOwnersBody"></tbody>
+    </table></div>
+  </div>
+</div><!-- end page-p1 -->
 
-  <div class="ssep" id="stockOEMHeader">Stockist — OEM</div>
-  <div class="card"><div class="cb np"><table class="dt">
-    <thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Volume (MT)</th><th>Size Range</th><th>Remarks</th><th>API</th></tr></thead>
-    <tbody id="stockOEMBody"></tbody>
-  </table></div></div>
-
-  <div class="ssep" id="stockFabHeader">Stockist — Fabricator</div>
-  <div class="card"><div class="cb np"><table class="dt">
-    <thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Volume (MT)</th><th>Size Range</th><th>Remarks</th><th>API</th></tr></thead>
-    <tbody id="stockFabBody"></tbody>
-  </table></div></div>
-
-  <div class="ssep" id="stockDistHeader">Stockist — Distributor</div>
-  <div class="card"><div class="cb np"><table class="dt">
-    <thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Volume (MT)</th><th>Size Range</th><th>Remarks</th><th>API</th></tr></thead>
-    <tbody id="stockDistBody"></tbody>
-  </table></div></div>
-</div>
-
-<!-- ══════════════════════════════════════════════════════════════
+<!-- ═══════════════════════════════════
      P2 — PRODUCT GRADE
-     ══════════════════════════════════════════════════════════════ -->
+═══════════════════════════════════ -->
 <div class="page" id="page-p2">
-  <div class="ph">
-    <div>
-      <div class="pt">Product Grade Portfolio</div>
-      <div class="ps">Wear resistance steel — product catalogue &amp; specifications</div>
-    </div>
-  </div>
+  <div class="ph"><div><div class="pt">Product Grade Portfolio</div><div class="ps">Wear resistance steel — 14 product grades across 3 technology categories</div></div></div>
   <div class="mgrid" style="grid-template-columns:repeat(3,1fr);">
-    <div class="mc">
-      <div class="micon">🛡️</div>
-      <div class="mlbl">WR — Wear Resistance</div>
-      <div class="mval" id="mc-wr-count">—</div>
-      <div class="msub">HB 400→550 + CRB 4800/8000</div>
-    </div>
-    <div class="mc teal">
-      <div class="micon">⚡</div>
-      <div class="mlbl">HiS — High Strength</div>
-      <div class="mval" id="mc-his-count">—</div>
-      <div class="msub">S690 Q + S890 Q structural</div>
-    </div>
-    <div class="mc accent">
-      <div class="micon">🔷</div>
-      <div class="mlbl">CCO — Chromium Carbide</div>
-      <div class="mval" id="mc-cco-count">—</div>
-      <div class="msub">Overlay plates 3+3 to 12+12</div>
-    </div>
+    <div class="mc"><div class="micon">🛡️</div><div class="mlbl">Wear Resistance (WR)</div><div class="mval" id="mc-wr-count">—</div><div class="msub">HB 400·450·500·550 + CRB 4800·8000</div></div>
+    <div class="mc teal"><div class="micon">⚙️</div><div class="mlbl">High Strength (HiS)</div><div class="mval" id="mc-his-count">—</div><div class="msub">S690Q + S890Q — TMCP HSLA</div></div>
+    <div class="mc accent"><div class="micon">🔩</div><div class="mlbl">Chromium Carbide (CCO)</div><div class="mval" id="mc-cco-count">—</div><div class="msub">3on3 · 4on6 · 5on8 · 6on8 · 8on10 · 12on12</div></div>
   </div>
   <div class="g2">
     <div class="card">
-      <div class="ch"><div class="ct"><div class="ci">🛡️</div>Wear Resistance (WR) — TMCP</div></div>
-      <div class="cb" id="wrList"><div class="loader-wrap"><div class="loader"></div></div></div>
+      <div class="ch"><div class="ct"><div class="ci">🛡️</div>Wear Resistance — WR Series</div></div>
+      <div class="cb"><div class="pgrid" id="wrList"><div class="loader-wrap"><div class="loader"></div></div></div></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:20px;">
       <div class="card">
-        <div class="ch"><div class="ct"><div class="ci">⚡</div>High Strength Steel (HiS) — TMCP HSLA</div></div>
-        <div class="cb" id="hisList"><div class="loader-wrap"><div class="loader"></div></div></div>
+        <div class="ch"><div class="ct"><div class="ci">⚙️</div>High Strength — HiS Series</div></div>
+        <div class="cb"><div class="pgrid" id="hisList"><div class="loader-wrap"><div class="loader"></div></div></div></div>
       </div>
       <div class="card">
-        <div class="ch"><div class="ct"><div class="ci">🔷</div>Chromium Carbide Overlay (CCO)</div></div>
-        <div class="cb" id="ccoList"><div class="loader-wrap"><div class="loader"></div></div></div>
+        <div class="ch"><div class="ct"><div class="ci">🔩</div>Chromium Carbide Overlay — CCO Series</div></div>
+        <div class="cb"><div class="pgrid" id="ccoList"><div class="loader-wrap"><div class="loader"></div></div></div></div>
       </div>
     </div>
   </div>
-</div>
+</div><!-- end page-p2 -->
 
-<!-- ══════════════════════════════════════════════════════════════
+<!-- ═══════════════════════════════════
      P3 — SALES PIPELINE
-     ══════════════════════════════════════════════════════════════ -->
+═══════════════════════════════════ -->
 <div class="page" id="page-p3">
   <div class="ph">
-    <div>
-      <div class="pt">Sales Pipeline</div>
-      <div class="ps">Active opportunities &amp; revenue forecast — 2025–2026</div>
-    </div>
+    <div><div class="pt">Sales Pipeline</div><div class="ps">Active opportunities &amp; revenue forecast — 2025–2026</div></div>
     <button class="btn btn-primary" onclick="openAddPipeline()">+ Add Opportunity</button>
   </div>
 
   <div class="mgrid" style="grid-template-columns:repeat(5,1fr);">
-    <div class="mc">
-      <div class="micon">💼</div>
-      <div class="mlbl">Active Deals</div>
-      <div class="mval" id="mc-active-deals">—</div>
-      <div class="msub">In Quotation stage</div>
-    </div>
-    <div class="mc accent">
-      <div class="micon">💰</div>
-      <div class="mlbl">Pipeline Revenue</div>
-      <div class="mval sm" id="mc-pipeline-rev">—</div>
-      <div class="msub">Active quotations</div>
-    </div>
-    <div class="mc teal">
-      <div class="micon">📈</div>
-      <div class="mlbl">Total Margin</div>
-      <div class="mval sm" id="mc-pipeline-margin">—</div>
-      <div class="msub">Active pipeline</div>
-    </div>
-    <div class="mc success">
-      <div class="micon">📊</div>
-      <div class="mlbl">Avg Margin %</div>
-      <div class="mval" id="mc-avg-margin">—</div>
-      <div class="msub">Active opportunities</div>
-    </div>
-    <div class="mc danger">
-      <div class="micon">❌</div>
-      <div class="mlbl">Lost Deals</div>
-      <div class="mval" id="mc-lost-deals">—</div>
-      <div class="msub" id="mc-lost-rev">Loading…</div>
-    </div>
+    <div class="mc teal"><div class="micon">📋</div><div class="mlbl">Total Deals</div><div class="mval" id="mc-total-deals">—</div><div class="msub" id="mc-deals-sub">— Active · — Lost</div></div>
+    <div class="mc success"><div class="micon">💰</div><div class="mlbl">Active Revenue</div><div class="mval xs" id="mc-pipeline-rev">—</div><div class="msub">Quotation stage</div></div>
+    <div class="mc accent"><div class="micon">📈</div><div class="mlbl">Active Margin</div><div class="mval xs" id="mc-pipeline-margin">—</div><div class="msub" id="mc-avg-margin-sub">Avg margin —%</div></div>
+    <div class="mc"><div class="micon">🎯</div><div class="mlbl">Weighted Pipeline</div><div class="mval xs" id="mc-weighted-pipeline">—</div><div class="msub">Prob-adjusted forecast</div></div>
+    <div class="mc danger"><div class="micon">❌</div><div class="mlbl">Lost Revenue</div><div class="mval xs" id="mc-lost-revenue">—</div><div class="msub" id="mc-lost-sub">— deals</div></div>
   </div>
 
-  <div class="g6040">
+  <!-- ROW 1: Funnel + Owner Performance side by side -->
+  <div class="g2" style="margin-bottom:20px;">
+
+    <!-- Pipeline Funnel -->
     <div class="card">
-      <div class="ch"><div class="ct"><div class="ci">📊</div>Revenue by Customer — Active Pipeline (sorted desc)</div></div>
-      <div class="cb"><div style="position:relative;height:280px;"><canvas id="customerRevChart"></canvas></div></div>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:20px;">
-      <div class="card">
-        <div class="ch"><div class="ct"><div class="ci">🔀</div>Pipeline Funnel (Actual)</div></div>
-        <div class="cb">
-          <div id="funnelActive"><div class="loader-wrap"><div class="loader"></div></div></div>
-          <div style="margin-top:12px;padding:10px 12px;background:var(--surface2);border-radius:8px;">
-            <div style="font-size:11px;font-weight:600;color:var(--text-muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:0.5px;">Stage Reference &amp; Win Probability</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:11px;">
-              <span>Inquiries <span style="color:var(--text-muted)">10%</span></span>
-              <span>Qualified Leads <span style="color:var(--text-muted)">25%</span></span>
-              <span>Technical Discussion <span style="color:var(--text-muted)">50%</span></span>
-              <span>Quotation <span style="color:var(--text-muted)">60%</span></span>
-              <span>Negotiation <span style="color:var(--text-muted)">85%</span></span>
-              <span>Won <span style="color:var(--success)">100%</span></span>
+      <div class="ch"><div class="ct"><div class="ci">🔀</div>Pipeline Funnel</div></div>
+      <div class="cb">
+        <div id="funnelActive"><div class="loader-wrap"><div class="loader"></div></div></div>
+        <div style="margin-top:14px;padding:12px;background:var(--surface2);border-radius:8px;">
+          <div style="font-size:11px;font-weight:600;color:var(--text-muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px;">Stage Win Probability Reference</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:12px;">
+            <div style="display:flex;justify-content:space-between;padding:4px 8px;background:var(--surface);border-radius:5px;border:1px solid var(--border);">
+              <span>Inquiries</span><span style="font-weight:700;color:var(--text-muted);">10%</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:4px 8px;background:var(--surface);border-radius:5px;border:1px solid var(--border);">
+              <span>Qualified Leads</span><span style="font-weight:700;color:var(--text-muted);">25%</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:4px 8px;background:var(--surface);border-radius:5px;border:1px solid var(--border);">
+              <span>Technical Discussion</span><span style="font-weight:700;color:var(--text-muted);">50%</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:4px 8px;background:var(--surface);border-radius:5px;border:1px solid var(--border);">
+              <span>Quotation</span><span style="font-weight:700;color:var(--text-secondary);">60%</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:4px 8px;background:var(--surface);border-radius:5px;border:1px solid var(--border);">
+              <span>Negotiation</span><span style="font-weight:700;color:var(--primary);">85%</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;padding:4px 8px;background:#E8F5E9;border-radius:5px;border:1px solid #A5D6A7;">
+              <span>Won</span><span style="font-weight:700;color:var(--success);">100%</span>
             </div>
           </div>
         </div>
       </div>
-      <div class="card">
-        <div class="ch"><div class="ct"><div class="ci">💳</div>Revenue by Payment Term (Active)</div></div>
-        <div class="cb"><div style="position:relative;height:130px;"><canvas id="paymentChart"></canvas></div></div>
-      </div>
     </div>
-  </div>
 
-  <div class="g2" style="margin-bottom:20px;">
+    <!-- Sales Owner Performance -->
     <div class="card">
       <div class="ch"><div class="ct"><div class="ci">👤</div>Sales Owner Performance — Active Pipeline</div></div>
       <div class="cb" id="ownerPerf"><div class="loader-wrap"><div class="loader"></div></div></div>
     </div>
+
+  </div>
+
+  <!-- ROW 2: 3 charts in equal columns -->
+  <div class="g3" style="margin-bottom:20px;">
+
+    <!-- Revenue by Customer (horizontal bar) -->
     <div class="card">
-      <div class="ch"><div class="ct"><div class="ci">🥧</div>Revenue Split by Owner</div></div>
-      <div class="cb"><div style="position:relative;height:150px;"><canvas id="ownerChart"></canvas></div></div>
+      <div class="ch">
+        <div class="ct"><div class="ci">📊</div>Revenue by Customer</div>
+        <span style="font-size:11px;color:var(--text-muted);">Active pipeline only</span>
+      </div>
+      <div class="cb">
+        <div style="position:relative;height:260px;"><canvas id="customerRevChart"></canvas></div>
+        <div id="customerRevDetail" style="margin-top:12px;"></div>
+      </div>
     </div>
+
+    <!-- Revenue by Payment Term (doughnut) -->
+    <div class="card">
+      <div class="ch">
+        <div class="ct"><div class="ci">💳</div>Revenue by Payment Term</div>
+        <span style="font-size:11px;color:var(--text-muted);">Active pipeline only</span>
+      </div>
+      <div class="cb">
+        <div style="position:relative;height:200px;"><canvas id="paymentChart"></canvas></div>
+        <div id="paymentDetail" style="margin-top:12px;"></div>
+      </div>
+    </div>
+
+    <!-- Revenue Split by Owner (doughnut) -->
+    <div class="card">
+      <div class="ch">
+        <div class="ct"><div class="ci">🥧</div>Revenue Split by Owner</div>
+        <span style="font-size:11px;color:var(--text-muted);">Active pipeline only</span>
+      </div>
+      <div class="cb">
+        <div style="position:relative;height:200px;"><canvas id="ownerChart"></canvas></div>
+        <div id="ownerDetail" style="margin-top:12px;"></div>
+      </div>
+    </div>
+
   </div>
 
   <div class="card">
     <div class="ch">
       <div class="ct"><div class="ci">📋</div>All Opportunities</div>
+      <span id="tableCount" style="font-size:12px;color:var(--text-muted);"></span>
     </div>
     <div class="cb">
       <div class="tc">
@@ -265,130 +278,72 @@
         </select>
       </div>
       <div class="tscroll">
-        <table class="dt" id="pipelineTable">
+        <table class="dt">
           <thead><tr>
             <th>Date</th><th>Customer</th><th>Location</th><th>Product</th>
-            <th class="num">Vol (Kg)</th><th class="num">Revenue (Rp)</th>
-            <th class="num">Margin (Rp)</th><th class="num">Margin%</th>
-            <th>Payment</th><th>Stage</th><th>Owner</th><th>Close Date</th><th></th>
+            <th class="num">Vol (Kg)</th><th class="num">Revenue</th><th class="num">Margin</th><th class="num">M%</th>
+            <th>Source</th><th>Pay</th><th>Stage</th><th>Prob</th><th>Owner</th><th>Close</th><th>Notes</th><th></th>
           </tr></thead>
           <tbody id="pipelineTbody"></tbody>
         </table>
       </div>
-      <div id="tableCount" style="margin-top:10px;font-size:12px;color:var(--text-muted);"></div>
     </div>
   </div>
-</div>
+</div><!-- end page-p3 -->
 
-<!-- ══════════════════════════════════════════════════════════════
+<!-- ═══════════════════════════════════
      P4 — CUSTOMER RELATIONSHIP
-     ══════════════════════════════════════════════════════════════ -->
+═══════════════════════════════════ -->
 <div class="page" id="page-p4">
-  <div class="ph">
-    <div>
-      <div class="pt">Customer Relationship</div>
-      <div class="ps">Active CRM accounts and engagement tracking</div>
-    </div>
-  </div>
+  <div class="ph"><div><div class="pt">Customer Relationship</div><div class="ps" id="p4-subtitle">19 active CRM accounts — ongoing inquiries, contacts &amp; next steps</div></div><button class="btn btn-primary" onclick="openAddInquiry()">+ Add Inquiry</button></div>
   <div class="mgrid" style="grid-template-columns:repeat(4,1fr);">
-    <div class="mc">
-      <div class="micon">🏢</div>
-      <div class="mlbl">Active Accounts</div>
-      <div class="mval" id="mc-crm-accounts">—</div>
-      <div class="msub">CRM tracked customers</div>
-    </div>
-    <div class="mc teal">
-      <div class="micon">📬</div>
-      <div class="mlbl">Open Inquiries</div>
-      <div class="mval" id="mc-crm-inquiries">—</div>
-      <div class="msub">Active inquiries</div>
-    </div>
-    <div class="mc accent">
-      <div class="micon">👤</div>
-      <div class="mlbl">Contacts Tracked</div>
-      <div class="mval" id="mc-crm-contacts">—</div>
-      <div class="msub">Decision makers mapped</div>
-    </div>
-    <div class="mc success">
-      <div class="micon">🎯</div>
-      <div class="mlbl">Owner</div>
-      <div class="mval sm" id="mc-crm-owner">—</div>
-      <div class="msub">All accounts</div>
-    </div>
+    <div class="mc"><div class="micon">🤝</div><div class="mlbl">Total Accounts</div><div class="mval" id="mc-crm-accounts">—</div><div class="msub">Active CRM contacts</div></div>
+    <div class="mc teal"><div class="micon">🔍</div><div class="mlbl">On-going Inquiry</div><div class="mval" id="mc-crm-inquiries">—</div><div class="msub">Active relationship mgmt</div></div>
+    <div class="mc accent"><div class="micon">📋</div><div class="mlbl">Manage Eproc</div><div class="mval" id="mc-crm-eproc">—</div><div class="msub" id="mc-crm-eproc-names">Eproc tracked</div></div>
+    <div class="mc success"><div class="micon">🔗</div><div class="mlbl">Pipeline Linked</div><div class="mval" id="mc-crm-linked">—</div><div class="msub">Accounts with active deals</div></div>
   </div>
-
   <div id="crmCards"><div class="loader-wrap"><div class="loader"></div></div></div>
-
-  <div class="card">
-    <div class="ch"><div class="ct"><div class="ci">🔗</div>Pipeline Connection — CRM Accounts</div></div>
-    <div class="cb np">
-      <table class="dt">
-        <thead><tr><th>Account</th><th>Pipeline Deals</th><th class="num">Active Revenue</th><th class="num">Active Margin</th><th>Stage</th></tr></thead>
-        <tbody id="crmPipelineTable"></tbody>
-      </table>
-    </div>
+  <div class="card" style="margin-top:20px;">
+    <div class="ch"><div class="ct"><div class="ci">🔗</div>Pipeline Connection</div></div>
+    <div class="cb np"><table class="dt">
+      <thead><tr><th>Account</th><th>Pipeline Deals</th><th class="num">Active Revenue</th><th class="num">Active Margin</th><th>Stage</th></tr></thead>
+      <tbody id="crmPipelineTable"></tbody>
+    </table></div>
   </div>
-</div>
+</div><!-- end page-p4 -->
 
-<!-- ══════════════════════════════════════════════════════════════
+<!-- ═══════════════════════════════════
      P5 — SALES ACTIVITY
-     ══════════════════════════════════════════════════════════════ -->
+═══════════════════════════════════ -->
 <div class="page" id="page-p5">
   <div class="ph">
-    <div>
-      <div class="pt">Sales Activity Log</div>
-      <div class="ps">Daily sales activities, visits, and performance tracking</div>
-    </div>
+    <div><div class="pt">Sales Activity Log</div><div class="ps">Daily sales activities, visits, and performance tracking</div></div>
     <button class="btn btn-primary" onclick="openAddActivity()">+ Add Activity</button>
   </div>
-  <div class="card">
-    <div class="cb" id="activitiesContent">
-      <div class="loader-wrap"><div class="loader"></div></div>
-    </div>
-  </div>
-</div>
+  <div class="card"><div class="cb" id="activitiesContent"><div class="loader-wrap"><div class="loader"></div></div></div></div>
+</div><!-- end page-p5 -->
 
-<!-- ══════════════════════════════════════════════════════════════
-     PX — EQUIPMENT MRO MODEL
-     ══════════════════════════════════════════════════════════════ -->
+<!-- ═══════════════════════════════════
+     PX — EQUIPMENT MRO
+═══════════════════════════════════ -->
 <div class="page" id="page-px">
   <div class="ph">
-    <div>
-      <div class="pt">Equipment MRO Model</div>
-      <div class="ps">Maintenance, Repair &amp; Operations — wear part demand modelling</div>
-    </div>
+    <div><div class="pt">Equipment MRO Model</div><div class="ps">Maintenance, Repair &amp; Operations — wear part demand modelling</div></div>
     <button class="btn btn-primary" onclick="openAddMRO()">+ Add MRO Entry</button>
   </div>
   <div class="mgrid" style="grid-template-columns:repeat(3,1fr);">
-    <div class="mc">
-      <div class="micon">⚙️</div>
-      <div class="mlbl">MRO Entries</div>
-      <div class="mval" id="mc-mro-entries">—</div>
-      <div class="msub">Equipment tracked</div>
-    </div>
-    <div class="mc teal">
-      <div class="micon">📊</div>
-      <div class="mlbl">Est. Annual Demand</div>
-      <div class="mval sm" id="mc-mro-total">— T</div>
-      <div class="msub">Total wear parts</div>
-    </div>
-    <div class="mc accent">
-      <div class="micon">🚜</div>
-      <div class="mlbl">HE Market Potential</div>
-      <div class="mval sm">36,904 MT</div>
-      <div class="msub">WRP 8% of 461,300 MT OW</div>
-    </div>
+    <div class="mc"><div class="micon">⚙️</div><div class="mlbl">MRO Entries</div><div class="mval" id="mc-mro-entries">—</div><div class="msub">Equipment tracked</div></div>
+    <div class="mc teal"><div class="micon">📊</div><div class="mlbl">Est. Annual Demand</div><div class="mval sm" id="mc-mro-total">— T</div><div class="msub">Total wear parts</div></div>
+    <div class="mc accent"><div class="micon">🚜</div><div class="mlbl">HE Market Potential</div><div class="mval sm">36,904 MT</div><div class="msub">WRP 8% of 461,300 MT OW</div></div>
   </div>
-  <div class="card">
-    <div class="cb" id="mroContent"><div class="loader-wrap"><div class="loader"></div></div></div>
-  </div>
-</div>
+  <div class="card"><div class="cb" id="mroContent"><div class="loader-wrap"><div class="loader"></div></div></div></div>
+</div><!-- end page-px -->
 
 </div><!-- end .main -->
 
-<!-- ══════════════════════════════════════════════════════════════
+<!-- ═══════════════════════════════════
      MODALS
-     ══════════════════════════════════════════════════════════════ -->
+═══════════════════════════════════ -->
 
 <!-- Pipeline Modal -->
 <div class="modal-overlay" id="pipelineModal">
@@ -400,83 +355,32 @@
     <form id="pipelineForm" onsubmit="event.preventDefault(); savePipeline();">
       <input type="hidden" id="pipelineFormId">
       <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label">Date *</label>
-          <input type="date" class="form-input" id="pf_date" required>
+        <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="pf_date" required></div>
+        <div class="form-group"><label class="form-label">Sales Owner *</label>
+          <select class="form-select" id="pf_sales_owner" required><option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option></select>
         </div>
-        <div class="form-group">
-          <label class="form-label">Sales Owner *</label>
-          <select class="form-select" id="pf_sales_owner" required>
-            <option value="">Select…</option>
-            <option value="Jordan">Jordan</option>
-            <option value="Irma">Irma</option>
-          </select>
+        <div class="form-group full"><label class="form-label">Customer *</label><input type="text" class="form-input" id="pf_customer" required></div>
+        <div class="form-group"><label class="form-label">Location</label><input type="text" class="form-input" id="pf_location"></div>
+        <div class="form-group"><label class="form-label">Source</label><input type="text" class="form-input" id="pf_source"></div>
+        <div class="form-group full"><label class="form-label">Product *</label><input type="text" class="form-input" id="pf_product" required></div>
+        <div class="form-group"><label class="form-label">Volume (kg) *</label><input type="number" class="form-input" id="pf_volume_kg" required min="0" oninput="updateMarginPreview()"></div>
+        <div class="form-group"><label class="form-label">Payment Term</label>
+          <select class="form-select" id="pf_payment_term"><option value="CASH">CASH</option><option value="30 D">30 D</option><option value="90 D">90 D</option><option value="SKBDN">SKBDN</option></select>
         </div>
-        <div class="form-group full">
-          <label class="form-label">Customer *</label>
-          <input type="text" class="form-input" id="pf_customer" required placeholder="e.g. PT. Timah Tbk">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Location</label>
-          <input type="text" class="form-input" id="pf_location" placeholder="e.g. Jakarta">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Source</label>
-          <input type="text" class="form-input" id="pf_source" placeholder="e.g. ISBS, China">
-        </div>
-        <div class="form-group full">
-          <label class="form-label">Product *</label>
-          <input type="text" class="form-input" id="pf_product" required placeholder="e.g. NM 450, WRP 450">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Volume (kg) *</label>
-          <input type="number" class="form-input" id="pf_volume_kg" required min="0" oninput="updateMarginPreview()">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Payment Term</label>
-          <select class="form-select" id="pf_payment_term">
-            <option value="CASH">CASH</option>
-            <option value="30 D">30 D</option>
-            <option value="90 D">90 D</option>
-            <option value="SKBDN">SKBDN</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Buying Price (Rp/kg) *</label>
-          <input type="number" class="form-input" id="pf_buying_price" required min="0" oninput="updateMarginPreview()">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Selling Price (Rp/kg) *</label>
-          <input type="number" class="form-input" id="pf_selling_price" required min="0" oninput="updateMarginPreview()">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Transport (Rp)</label>
-          <input type="number" class="form-input" id="pf_transport" value="0" min="0" oninput="updateMarginPreview()">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Financing (Rp)</label>
-          <input type="number" class="form-input" id="pf_financing" value="0" min="0" oninput="updateMarginPreview()">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Stage</label>
+        <div class="form-group"><label class="form-label">Buying Price (Rp/kg) *</label><input type="number" class="form-input" id="pf_buying_price" required min="0" oninput="updateMarginPreview()"></div>
+        <div class="form-group"><label class="form-label">Selling Price (Rp/kg) *</label><input type="number" class="form-input" id="pf_selling_price" required min="0" oninput="updateMarginPreview()"></div>
+        <div class="form-group"><label class="form-label">Transport (Rp)</label><input type="number" class="form-input" id="pf_transport" value="0" min="0" oninput="updateMarginPreview()"></div>
+        <div class="form-group"><label class="form-label">Financing (Rp)</label><input type="number" class="form-input" id="pf_financing" value="0" min="0" oninput="updateMarginPreview()"></div>
+        <div class="form-group"><label class="form-label">Stage</label>
           <select class="form-select" id="pf_stage">
-            <option value="Inquiries">Inquiries (10%)</option>
-            <option value="Qualified Leads">Qualified Leads (25%)</option>
-            <option value="Technical Discussion">Technical Discussion (50%)</option>
-            <option value="Quotation" selected>Quotation (60%)</option>
-            <option value="Negotiation">Negotiation (85%)</option>
-            <option value="Won">Won (100%)</option>
-            <option value="Lost">Lost</option>
+            <option value="Inquiries">Inquiries (10%)</option><option value="Qualified Leads">Qualified Leads (25%)</option>
+            <option value="Technical Discussion">Technical Discussion (50%)</option><option value="Quotation" selected>Quotation (60%)</option>
+            <option value="Negotiation">Negotiation (85%)</option><option value="Won">Won (100%)</option><option value="Lost">Lost</option>
           </select>
         </div>
-        <div class="form-group full">
-          <label class="form-label">Notes</label>
-          <textarea class="form-textarea" id="pf_notes" rows="2"></textarea>
-        </div>
+        <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="pf_notes" rows="2"></textarea></div>
       </div>
-      <div id="pf_margin_preview" style="font-size:12px;color:var(--primary);font-weight:600;margin-top:8px;padding:8px 12px;background:var(--surface2);border-radius:6px;">
-        Enter volume and prices to preview margin
-      </div>
+      <div id="pf_margin_preview" style="font-size:12px;color:var(--primary);font-weight:600;margin-top:8px;padding:8px 12px;background:var(--surface2);border-radius:6px;">Enter volume and prices to preview margin</div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" onclick="closePipelineModal()">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Opportunity</button>
@@ -488,52 +392,20 @@
 <!-- Activity Modal -->
 <div class="modal-overlay" id="activityModal">
   <div class="modal">
-    <div class="modal-title">
-      <span>Log Sales Activity</span>
-      <button class="modal-close" onclick="closeActivityModal()">✕</button>
-    </div>
+    <div class="modal-title"><span>Log Sales Activity</span><button class="modal-close" onclick="closeActivityModal()">✕</button></div>
     <form id="activityForm" onsubmit="event.preventDefault(); saveActivity();">
       <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label">Date *</label>
-          <input type="date" class="form-input" id="af_date" required>
+        <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="af_date" required></div>
+        <div class="form-group"><label class="form-label">Sales Person *</label>
+          <select class="form-select" id="af_person" required><option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option></select>
         </div>
-        <div class="form-group">
-          <label class="form-label">Sales Person *</label>
-          <select class="form-select" id="af_person" required>
-            <option value="">Select…</option>
-            <option value="Jordan">Jordan</option>
-            <option value="Irma">Irma</option>
-          </select>
-        </div>
-        <div class="form-group full">
-          <label class="form-label">Customer Visited</label>
-          <input type="text" class="form-input" id="af_customer" placeholder="Customer name">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Calls Made</label>
-          <input type="number" class="form-input" id="af_calls" value="0" min="0">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Meetings</label>
-          <input type="number" class="form-input" id="af_meetings" value="0" min="0">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Quotations Sent</label>
-          <input type="number" class="form-input" id="af_quotations" value="0" min="0">
-        </div>
-        <div class="form-group">
-          <label class="form-label">New Opportunities</label>
-          <input type="number" class="form-input" id="af_opps" value="0" min="0">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Deals Closed</label>
-          <input type="number" class="form-input" id="af_deals" value="0" min="0">
-        </div>
-        <div class="form-group full">
-          <label class="form-label">Notes</label>
-          <textarea class="form-textarea" id="af_notes" rows="2"></textarea>
-        </div>
+        <div class="form-group full"><label class="form-label">Customer Visited</label><input type="text" class="form-input" id="af_customer"></div>
+        <div class="form-group"><label class="form-label">Calls Made</label><input type="number" class="form-input" id="af_calls" value="0" min="0"></div>
+        <div class="form-group"><label class="form-label">Meetings</label><input type="number" class="form-input" id="af_meetings" value="0" min="0"></div>
+        <div class="form-group"><label class="form-label">Quotations Sent</label><input type="number" class="form-input" id="af_quotations" value="0" min="0"></div>
+        <div class="form-group"><label class="form-label">New Opportunities</label><input type="number" class="form-input" id="af_opps" value="0" min="0"></div>
+        <div class="form-group"><label class="form-label">Deals Closed</label><input type="number" class="form-input" id="af_deals" value="0" min="0"></div>
+        <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="af_notes" rows="2"></textarea></div>
       </div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" onclick="closeActivityModal()">Cancel</button>
@@ -546,52 +418,21 @@
 <!-- MRO Modal -->
 <div class="modal-overlay" id="mroModal">
   <div class="modal">
-    <div class="modal-title">
-      <span>MRO Model Entry</span>
-      <button class="modal-close" onclick="closeMROModal()">✕</button>
-    </div>
+    <div class="modal-title"><span id="mroModalTitle">MRO Entry</span><button class="modal-close" onclick="closeMROModal()">✕</button></div>
     <form id="mroForm" onsubmit="event.preventDefault(); saveMRO();">
       <input type="hidden" id="mroFormId">
       <div class="form-grid">
-        <div class="form-group">
-          <label class="form-label">Customer</label>
-          <input type="text" class="form-input" id="mf_customer">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Site</label>
-          <input type="text" class="form-input" id="mf_site">
-        </div>
-        <div class="form-group full">
-          <label class="form-label">Equipment Type</label>
-          <input type="text" class="form-input" id="mf_equipment_type" placeholder="e.g. Excavator, Dump Truck">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Equipment Qty</label>
-          <input type="number" class="form-input" id="mf_equipment_qty" value="0" min="0" oninput="updateMROPreview()">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Wear Part</label>
-          <input type="text" class="form-input" id="mf_wear_part" placeholder="e.g. Bucket liner, Side cutter">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Replacement Cycle (Months)</label>
-          <input type="number" class="form-input" id="mf_replacement_cycle_months" value="12" min="0.1" step="0.1" oninput="updateMROPreview()">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Plate Weight per Replacement (kg)</label>
-          <input type="number" class="form-input" id="mf_plate_weight_kg" value="0" min="0" step="0.1" oninput="updateMROPreview()">
-        </div>
-        <div class="form-group full">
-          <label class="form-label">Notes</label>
-          <textarea class="form-textarea" id="mf_notes" rows="2"></textarea>
-        </div>
+        <div class="form-group"><label class="form-label">Customer</label><input type="text" class="form-input" id="mf_customer"></div>
+        <div class="form-group"><label class="form-label">Site</label><input type="text" class="form-input" id="mf_site"></div>
+        <div class="form-group full"><label class="form-label">Equipment Type</label><input type="text" class="form-input" id="mf_equipment_type" placeholder="e.g. Excavator, Dump Truck"></div>
+        <div class="form-group"><label class="form-label">Equipment Qty</label><input type="number" class="form-input" id="mf_equipment_qty" value="0" min="0" oninput="updateMROPreview()"></div>
+        <div class="form-group"><label class="form-label">Wear Part</label><input type="text" class="form-input" id="mf_wear_part" placeholder="e.g. Bucket liner"></div>
+        <div class="form-group"><label class="form-label">Replacement Cycle (Months)</label><input type="number" class="form-input" id="mf_cycle" value="12" min="0.1" step="0.1" oninput="updateMROPreview()"></div>
+        <div class="form-group"><label class="form-label">Plate Weight per Repl. (kg)</label><input type="number" class="form-input" id="mf_weight" value="0" min="0" step="0.1" oninput="updateMROPreview()"></div>
+        <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="mf_notes" rows="2"></textarea></div>
       </div>
-      <div id="mf_demand_preview" style="font-size:12px;color:var(--primary);font-weight:600;margin-top:8px;padding:8px 12px;background:#E3F0FF;border-radius:6px;">
-        Est. Annual Demand: 0.0000 T
-      </div>
-      <div style="font-size:11px;color:var(--text-muted);margin-top:4px;padding:0 12px;">
-        Formula: (Qty × Weight × 12 / Cycle) / 1000
-      </div>
+      <div id="mf_demand_preview" style="font-size:12px;color:var(--primary);font-weight:600;margin-top:8px;padding:8px 12px;background:#E3F0FF;border-radius:6px;">Est. Annual Demand: 0.0000 T</div>
+      <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Formula: (Qty × Weight × 12 / Cycle) / 1000</div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" onclick="closeMROModal()">Cancel</button>
         <button type="submit" class="btn btn-primary">Save Entry</button>
@@ -602,6 +443,75 @@
 
 <!-- Toast container -->
 <div class="toast-container" id="toastContainer"></div>
+
+
+<!-- Add Inquiry Modal -->
+<div class="modal-overlay" id="inquiryModal">
+  <div class="modal" style="max-width:680px;">
+    <div class="modal-title">
+      <span id="inquiryModalTitle">Add New Inquiry</span>
+      <button class="modal-close" onclick="closeInquiryModal()">✕</button>
+    </div>
+    <form id="inquiryForm" onsubmit="event.preventDefault(); saveInquiry();">
+      <input type="hidden" id="iq_id">
+
+      <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.6px;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--border);">Account Info</div>
+      <div class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">Company Name *</label>
+          <input type="text" class="form-input" id="iq_company" required placeholder="e.g. PT. Sanggar Sarana Baja">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Owner *</label>
+          <select class="form-select" id="iq_owner" required>
+            <option value="Jordan">Jordan</option>
+            <option value="Irma">Irma</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select class="form-select" id="iq_status">
+            <option value="On-going 1 Inquiry">On-going 1 Inquiry</option>
+            <option value="On-going 2 Inquiry">On-going 2 Inquiry</option>
+            <option value="On-going 3 Inquiry">On-going 3 Inquiry</option>
+            <option value="Manage Eproc">Manage Eproc</option>
+            <option value="Prospect">Prospect</option>
+          </select>
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Product / Idea</label>
+          <input type="text" class="form-input" id="iq_idea" placeholder="e.g. NM 450 · CCO Plate · Q690">
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Sub-Sector / Industry</label>
+          <input type="text" class="form-input" id="iq_subsector" placeholder="e.g. Steel Fabricator · Mining Company">
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Synthesis / Background</label>
+          <input type="text" class="form-input" id="iq_synthesis" placeholder="e.g. Import from China Mill · Also sourcing local">
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Next Step</label>
+          <input type="text" class="form-input" id="iq_nextstep" placeholder="e.g. Send Quotation – NM 450">
+        </div>
+      </div>
+
+      <!-- Contacts section -->
+      <div style="font-size:11px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.6px;margin:18px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border);">
+        Contacts
+        <button type="button" onclick="addContactRow()" style="margin-left:10px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-size:11px;cursor:pointer;font-family:'DM Sans',sans-serif;color:var(--primary);font-weight:600;">+ Add Contact</button>
+      </div>
+      <div id="contactRows">
+        <!-- Rows injected by JS -->
+      </div>
+
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeInquiryModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="inquirySaveBtn">Save Inquiry</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <script src="/js/app.js"></script>
 </body>
