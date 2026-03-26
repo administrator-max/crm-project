@@ -409,12 +409,54 @@ app.post('/api/crm/accounts', async (req, res) => {
 
 app.put('/api/crm/accounts/:id', async (req, res) => {
   try {
-    const d = req.body;
+    const d  = req.body;
+    const id = req.params.id;
+
+    // Update main account row
     const r = await pool.query(
-      `UPDATE crm_accounts SET idea=$1, subsector=$2, synthesis=$3, nextstep=$4, status=$5, owner=$6
-       WHERE id=$7 RETURNING *`,
-      [d.idea, d.subsector, d.synthesis, d.nextstep, d.status, d.owner, req.params.id]
+      `UPDATE crm_accounts
+         SET company=$1, idea=$2, subsector=$3, synthesis=$4, nextstep=$5, status=$6, owner=$7
+       WHERE id=$8 RETURNING *`,
+      [d.company||null, d.idea||null, d.subsector||null, d.synthesis||null,
+       d.nextstep||null, d.status||null, d.owner||null, id]
     );
+    if (!r.rows.length) { fail(res, new Error('Account not found')); return; }
+
+    // Update contacts — delete existing then re-insert
+    if (Array.isArray(d.contacts)) {
+      await pool.query('DELETE FROM crm_contacts WHERE account_id=$1', [id]);
+      for (let i = 0; i < d.contacts.length; i++) {
+        const c = d.contacts[i];
+        if (!c.name && !c.phone && !c.email) continue;
+        await pool.query(
+          'INSERT INTO crm_contacts (account_id,sort_order,name,email,phone,role) VALUES ($1,$2,$3,$4,$5,$6)',
+          [id, i+1, c.name||null, c.email||null, c.phone||null, c.role||null]
+        );
+      }
+    }
+
+    // Update nextstep in crm_next_steps table too (keep in sync)
+    if (d.nextstep !== undefined) {
+      await pool.query('DELETE FROM crm_next_steps WHERE account_id=$1', [id]);
+      if (d.nextstep) {
+        await pool.query(
+          'INSERT INTO crm_next_steps (account_id,sort_order,step_text) VALUES ($1,$2,$3)',
+          [id, 1, d.nextstep]
+        );
+      }
+    }
+
+    // Update subsector in crm_sub_sectors table too (keep in sync)
+    if (d.subsector !== undefined) {
+      await pool.query('DELETE FROM crm_sub_sectors WHERE account_id=$1', [id]);
+      if (d.subsector) {
+        await pool.query(
+          'INSERT INTO crm_sub_sectors (account_id,sort_order,sector_name,product_interest) VALUES ($1,$2,$3,$4)',
+          [id, 1, d.subsector, d.idea||null]
+        );
+      }
+    }
+
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
 });

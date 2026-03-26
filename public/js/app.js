@@ -183,7 +183,7 @@ async function loadP1() {
 }
 
 function renderStockistTable(tbodyId, rows) {
-  const api = r => r.api_status
+  const apiStatus = r => r.api_status
     ? '<span class="' + (r.api_status === 'API-P' ? 'apip' : 'apiu') + '">' + r.api_status + '</span>'
     : '—';
   const total = rows.reduce((s, r) => s + +r.annual_volume_mt, 0);
@@ -196,7 +196,7 @@ function renderStockistTable(tbodyId, rows) {
       + '<td class="num">' + fmtN(r.annual_volume_mt) + '</td>'
       + '<td>' + (r.size_range||'—') + '</td>'
       + '<td style="font-size:11px;color:var(--text-muted);">' + (r.remarks||'—') + '</td>'
-      + '<td>' + api(r) + '</td>'
+      + '<td>' + apiStatus(r) + '</td>'
       + '</tr>'
     ).join('')
     + '<tr style="background:var(--surface2);">'
@@ -647,7 +647,8 @@ async function savePipeline() {
     financing:         parseFloat($('pf_financing').value)    || 0,
     payment_term:      $('pf_payment_term').value,
     stage:             $('pf_stage').value,
-    probability_pct:   $('pf_stage').value === 'Quotation' ? 0.6 : ($('pf_stage').value === 'Won' ? 1.0 : 0),
+    probability_pct:   { 'Inquiries':0.10, 'Qualified Leads':0.25, 'Technical Discussion':0.50,
+                         'Quotation':0.60, 'Negotiation':0.85, 'Won':1.0, 'Lost':0 }[$('pf_stage').value] ?? 0.6,
     sales_owner:       $('pf_sales_owner').value,
     notes:             $('pf_notes').value,
     attachment:        $('pf_attachment') ? $('pf_attachment').value || null : null,
@@ -686,9 +687,12 @@ function updateMarginPreview() {
 // ═══════════════════════════════════════════════════════════════
 // P4 — CUSTOMER RELATIONSHIP
 // ═══════════════════════════════════════════════════════════════
+let _crmCache = [];
+
 async function loadP4() {
   try {
     const accounts = await api('/api/crm/accounts');
+    _crmCache = accounts; // cache untuk openEditInquiry
 
     const ongoing = accounts.filter(a => (a.status||'').toLowerCase().includes('on-going'));
     const eproc   = accounts.filter(a => (a.status||'').toLowerCase().includes('eproc'));
@@ -726,6 +730,13 @@ async function loadP4() {
           + '</div>';
       }).join('');
 
+      // Fallback: subsector dari kolom baru, atau dari sub_sectors array (data lama)
+      const subsectorVal = a.subsector
+        || (a.sub_sectors && a.sub_sectors.length ? a.sub_sectors.map(s => s.sector_name).join(' · ') : '—');
+      // Fallback: nextstep dari kolom baru, atau dari next_steps array (data lama)
+      const nextstepVal  = a.nextstep
+        || (a.next_steps  && a.next_steps.length  ? a.next_steps.map(n => n.step_text).join(' | ')  : '—');
+
       return '<div class="crm-card ' + (isIrma ? 'irma' : 'jordan') + '">'
         + '<div class="crm-top">'
         + '<div class="crm-no" style="' + (isIrma ? 'background:var(--danger);' : '') + '">' + a.sort_order + '</div>'
@@ -737,8 +748,8 @@ async function loadP4() {
         + '</div>'
         + '<div class="crm-body">'
         + '<div class="crm-row"><span class="crm-lbl">Idea</span><span class="crm-val">' + (a.idea||'—') + '</span></div>'
-        + '<div class="crm-row"><span class="crm-lbl">Sector</span><span class="crm-val" style="color:var(--text-muted);">' + (a.subsector||'—') + '</span></div>'
-        + '<div class="crm-row"><span class="crm-lbl">Next</span><span class="crm-val" style="font-size:11px;color:var(--text-secondary);">' + (a.nextstep||'—') + '</span></div>'
+        + '<div class="crm-row"><span class="crm-lbl">Sector</span><span class="crm-val" style="color:var(--text-muted);">' + subsectorVal + '</span></div>'
+        + '<div class="crm-row"><span class="crm-lbl">Next</span><span class="crm-val" style="font-size:11px;color:var(--text-secondary);">' + nextstepVal + '</span></div>'
         + (contacts ? '<div style="margin-top:8px;"><div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">👤 Contacts</div>' + contacts + '</div>' : '')
         + '<div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;">'
         + '<span style="font-size:11px;color:var(--text-muted);">' + (a.synthesis||'') + '</span>'
@@ -752,18 +763,20 @@ async function loadP4() {
         + '</div>';
     }).join('') + '</div>');
 
-    // Pipeline connection table
+    // Pipeline connection table — dengan stage classifier
     const linked2 = accounts.filter(a => parseInt(a.pipeline && a.pipeline.total_deals || 0) > 0);
     htm('crmPipelineTable', linked2.length
-      ? linked2.map(a =>
-          '<tr>'
-          + '<td><b>' + a.company + '</b></td>'
-          + '<td>' + a.pipeline.total_deals + ' deals (' + a.pipeline.lost_deals + ' lost · ' + a.pipeline.active_deals + ' active)</td>'
-          + '<td class="num">' + fmtRp(a.pipeline.active_revenue||0) + '</td>'
-          + '<td class="num">' + fmtRp(a.pipeline.active_margin||0)  + '</td>'
-          + '<td><span class="sb sq">Active</span></td>'
-          + '</tr>'
-        ).join('')
+      ? linked2.map(a => {
+          const ps = classifyPipelineStage(a.pipeline);
+          return '<tr>'
+            + '<td><b>' + a.company + '</b></td>'
+            + '<td>' + a.pipeline.total_deals + ' inquiries (' + a.pipeline.lost_deals + ' lost · ' + a.pipeline.active_deals + ' active)</td>'
+            + '<td class="num">' + fmtRp(a.pipeline.active_revenue||0) + '</td>'
+            + '<td class="num">' + fmtRp(a.pipeline.active_margin||0)  + '</td>'
+            + '<td><span class="' + ps.cssClass + '">' + ps.icon + ' ' + ps.stage + '</span>'
+            + '<div style="font-size:10px;color:var(--text-muted);margin-top:2px;">' + ps.followUp + '</div></td>'
+            + '</tr>';
+        }).join('')
       : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:16px;">No pipeline links yet</td></tr>'
     );
 
@@ -823,24 +836,31 @@ function renderActivitiesTable(data) {
 }
 
 function openAddActivity() {
-  $('activityForm').reset();
-  // Populate Customer Visited dropdown dari CRM accounts
+  // Simpan options sebelum reset, karena form.reset() tidak menghapus options tapi mereset value
   const sel = $('af_customer');
+  const hadOptions = sel && sel.options.length > 1;
+
+  $('activityForm').reset();
+
+  // Populate Customer Visited dropdown dari CRM accounts
   if (sel) {
-    // Kalau sudah ada opsi selain placeholder, skip fetch
-    if (sel.options.length <= 1) {
+    if (!hadOptions) {
+      // Pertama kali: fetch dan isi dropdown
       api('/api/crm/accounts')
         .then(function(accounts) {
+          // Hapus semua kecuali placeholder
+          while (sel.options.length > 1) sel.remove(1);
           accounts.forEach(function(a) {
             const opt = document.createElement('option');
             opt.value = a.company;
             opt.textContent = a.company;
             sel.appendChild(opt);
           });
+          sel.value = '';
         })
-        .catch(function() {}); // silent — fallback ke select kosong
+        .catch(function() {});
     } else {
-      sel.value = ''; // reset ke placeholder
+      sel.value = ''; // sudah ada options, cukup reset ke placeholder
     }
   }
   $('activityModal').classList.add('open');
@@ -1026,34 +1046,27 @@ function openAddInquiry() {
 }
 
 function openEditInquiry(id) {
-  // Find account from cached data
-  api('/api/crm/accounts')
-    .then(function(accounts) {
-      const a = accounts.find(function(x) { return x.id === id; });
-      if (!a) return;
-      $('iq_id').value         = a.id;
-      $('iq_company').value    = a.company    || '';
-      $('iq_owner').value      = a.owner      || 'Jordan';
-      $('iq_status').value     = a.status     || 'On-going 1 Inquiry';
-      $('iq_idea').value       = a.idea       || '';
-      $('iq_subsector').value  = a.subsector  || '';
-      $('iq_synthesis').value  = a.synthesis  || '';
-      $('iq_nextstep').value   = a.nextstep   || '';
-
-      // Rebuild contact rows from existing contacts
-      _contactRowCount = 0;
-      htm('contactRows', '');
-      const contacts = a.contacts || [];
-      if (contacts.length) {
-        contacts.forEach(function(c) { addContactRow(c); });
-      } else {
-        addContactRow();
-      }
-
-      txt('inquiryModalTitle', 'Edit Inquiry');
-      $('inquiryModal').classList.add('open');
-    })
-    .catch(function(e) { showToast('Could not load account: ' + e.message, 'error'); });
+  const run = function(accounts) {
+    const a = accounts.find(function(x) { return x.id === id; });
+    if (!a) { showToast('Account not found', 'error'); return; }
+    $('iq_id').value         = a.id;
+    $('iq_company').value    = a.company   || '';
+    $('iq_owner').value      = a.owner     || 'Jordan';
+    $('iq_status').value     = a.status    || 'On-going 1 Inquiry';
+    $('iq_idea').value       = a.idea      || '';
+    $('iq_subsector').value  = a.subsector || (a.sub_sectors && a.sub_sectors.length ? a.sub_sectors[0].sector_name : '');
+    $('iq_synthesis').value  = a.synthesis || '';
+    $('iq_nextstep').value   = a.nextstep  || (a.next_steps && a.next_steps.length ? a.next_steps[0].step_text : '');
+    _contactRowCount = 0;
+    htm('contactRows', '');
+    const contacts = a.contacts || [];
+    if (contacts.length) { contacts.forEach(function(c) { addContactRow(c); }); }
+    else { addContactRow(); }
+    txt('inquiryModalTitle', 'Edit Inquiry');
+    $('inquiryModal').classList.add('open');
+  };
+  if (_crmCache.length) { run(_crmCache); }
+  else { api('/api/crm/accounts').then(function(a){ _crmCache=a; run(a); }).catch(function(e){ showToast('Load failed: '+e.message,'error'); }); }
 }
 
 function closeInquiryModal() { $('inquiryModal').classList.remove('open'); }
