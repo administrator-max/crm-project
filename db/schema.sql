@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS pipeline_opportunities (
   expected_close_date DATE,
   sales_owner     VARCHAR(100),
   notes           TEXT,
+  attachment      VARCHAR(50) CHECK (attachment IN ('Quotation','PO','Payment','Delivery Order','Invoice',NULL)),
   created_at      TIMESTAMPTZ DEFAULT NOW(),
   updated_at      TIMESTAMPTZ DEFAULT NOW()
 );

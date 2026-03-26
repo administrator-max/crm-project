@@ -219,11 +219,11 @@ app.post('/api/pipeline', async (req, res) => {
       `INSERT INTO pipeline_opportunities
          (opportunity_date,customer,location,product,volume_kg,source,
           buying_price_kg,selling_price_kg,transport,financing,
-          payment_term,stage,probability_pct,expected_close_date,sales_owner,notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+          payment_term,stage,probability_pct,expected_close_date,sales_owner,notes,attachment)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
       [d.opportunity_date,d.customer,d.location,d.product,d.volume_kg,d.source,
        d.buying_price_kg,d.selling_price_kg,d.transport||0,d.financing||0,
-       d.payment_term,d.stage||'Quotation',d.probability_pct||0.6,close,d.sales_owner,d.notes]
+       d.payment_term,d.stage||'Quotation',d.probability_pct||0.6,close,d.sales_owner,d.notes,d.attachment||null]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -240,11 +240,11 @@ app.put('/api/pipeline/:id', async (req, res) => {
          opportunity_date=$1,customer=$2,location=$3,product=$4,volume_kg=$5,source=$6,
          buying_price_kg=$7,selling_price_kg=$8,transport=$9,financing=$10,
          payment_term=$11,stage=$12,probability_pct=$13,expected_close_date=$14,
-         sales_owner=$15,notes=$16
-       WHERE id=$17 RETURNING *`,
+         sales_owner=$15,notes=$16,attachment=$17
+       WHERE id=$18 RETURNING *`,
       [d.opportunity_date,d.customer,d.location,d.product,d.volume_kg,d.source,
        d.buying_price_kg,d.selling_price_kg,d.transport||0,d.financing||0,
-       d.payment_term,d.stage,d.probability_pct,close,d.sales_owner,d.notes,req.params.id]
+       d.payment_term,d.stage,d.probability_pct,close,d.sales_owner,d.notes,d.attachment||null,req.params.id]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }

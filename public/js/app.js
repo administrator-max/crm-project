@@ -19,6 +19,16 @@ function $(id)        { return document.getElementById(id); }
 function txt(id, val) { const el = $(id); if (el) el.textContent = val; }
 function htm(id, val) { const el = $(id); if (el) el.innerHTML  = val;  }
 
+// ─── PIPELINE STAGE CLASSIFIER ─────────────────────────────
+function classifyPipelineStage(pipeline) {
+  const active = parseInt(pipeline.active_deals) || 0;
+  const lost   = parseInt(pipeline.lost_deals)   || 0;
+  if (active > 1 && lost === 0) return { stage: 'New Active', followUp: 'Follow Up 7–14 days', cssClass: 'ps-new-active', icon: '🟢' };
+  if (active > 1 && lost >  1) return { stage: 'Hot Call',   followUp: 'Follow Up 0–7 days',  cssClass: 'ps-hot-call',   icon: '🔴' };
+  if (active === 0 && lost > 1) return { stage: 'Warm Call',  followUp: 'Follow Up 14–28 days', cssClass: 'ps-warm-call',  icon: '🟡' };
+  return { stage: 'Cold Call', followUp: 'Follow Up >30 days', cssClass: 'ps-cold-call', icon: '⚪' };
+}
+
 // ─── TOAST ───────────────────────────────────────────────────
 function showToast(msg, type) {
   const el = document.createElement('div');
@@ -302,7 +312,7 @@ async function loadP3() {
               + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
               + '<div style="display:flex;align-items:center;gap:8px;">'
               + '<span class="' + (isIrma ? 'oi' : 'oj') + '">' + o.sales_owner + '</span>'
-              + '<span style="font-size:12px;color:var(--text-muted);">' + o.deals + ' deals</span>'
+              + '<span style="font-size:12px;color:var(--text-muted);">' + o.deals + ' inquiries</span>'
               + '</div>'
               + '<div style="text-align:right;">'
               + '<div style="font-size:16px;font-weight:700;">' + fmtRp(o.revenue) + '</div>'
@@ -319,7 +329,7 @@ async function loadP3() {
               + '<div style="font-size:10px;color:var(--text-muted);">' + marginPct + '% avg</div>'
               + '</div>'
               + '<div style="background:var(--surface2);padding:8px 10px;border-radius:7px;text-align:center;">'
-              + '<div style="font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:3px;">Avg Deal</div>'
+              + '<div style="font-size:10px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:3px;">Avg Inquiry</div>'
               + '<div style="font-size:13px;font-weight:700;">' + avgDeal + '</div>'
               + '<div style="font-size:10px;color:var(--text-muted);">' + o.deals + ' opportunities</div>'
               + '</div>'
@@ -354,7 +364,7 @@ async function loadP3() {
     console.error('P3 error:', e);
     htm('ownerPerf',    renderError(e, 'Sales Pipeline'));
     htm('funnelActive', renderError(e, 'Sales Pipeline'));
-    htm('pipelineTbody', '<tr><td colspan="16" style="padding:20px;">' + e.message + '</td></tr>');
+    htm('pipelineTbody', '<tr><td colspan="17" style="padding:20px;">' + e.message + '</td></tr>');
   }
 }
 
@@ -404,7 +414,7 @@ function renderCustomerRevChart(data) {
     '<table style="width:100%;border-collapse:collapse;font-size:11px;">'
     + '<thead><tr style="background:var(--surface2);">'
     + '<th style="padding:5px 8px;text-align:left;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Customer</th>'
-    + '<th style="padding:5px 8px;text-align:right;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Revenue</th>'
+    + '<th style="padding:5px 8px;text-align:right;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Inquiry</th>'
     + '<th style="padding:5px 8px;text-align:right;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Margin</th>'
     + '<th style="padding:5px 8px;text-align:right;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:0.4px;">Share</th>'
     + '</tr></thead><tbody>'
@@ -511,7 +521,7 @@ function renderOwnerChart(data) {
           + '<div style="display:flex;align-items:center;gap:8px;">'
           + '<span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + color + ';"></span>'
           + badge
-          + '<span style="font-size:11px;color:var(--text-muted);">' + o.deals + ' deals</span>'
+          + '<span style="font-size:11px;color:var(--text-muted);">' + o.deals + ' inquiries</span>'
           + '</div>'
           + '<div style="text-align:right;">'
           + '<div style="font-size:13px;font-weight:700;">' + fmtRp(o.revenue) + '</div>'
@@ -536,7 +546,7 @@ function renderOwnerChart(data) {
 
 function renderPipelineTable(data) {
   if (!data.length) {
-    htm('pipelineTbody', '<tr><td colspan="16" style="text-align:center;padding:40px;color:var(--text-muted);">No pipeline data — run node db/seed.js</td></tr>');
+    htm('pipelineTbody', '<tr><td colspan="17" style="text-align:center;padding:40px;color:var(--text-muted);">No pipeline data — run node db/seed.js</td></tr>');
     txt('tableCount', 'No records');
     return;
   }
@@ -548,6 +558,11 @@ function renderPipelineTable(data) {
     const probBadge = prob > 0 ? '<span class="prob-hi">' + (prob*100).toFixed(0) + '%</span>' : '<span class="prob-lo">0%</span>';
     const noteIcon  = r.notes ? '<span title="' + r.notes.replace(/"/g,'&quot;') + '" style="cursor:help;color:var(--accent);">📌</span>' : '—';
     const ownerBadge = r.sales_owner === 'Jordan' ? '<span class="oj">Jordan</span>' : r.sales_owner === 'Irma' ? '<span class="oi">Irma</span>' : (r.sales_owner || '—');
+    const ATTACH_COLORS = { 'Quotation': '#E3F0FF:#1A5AA0', 'PO': '#E8F5E9:#1E8449', 'Payment': '#FFF8E1:#B7770D', 'Delivery Order': '#F3E5F5:#7B1FA2', 'Invoice': '#FDE8E8:#C0392B' };
+    const attachParts  = r.attachment && ATTACH_COLORS[r.attachment] ? ATTACH_COLORS[r.attachment].split(':') : null;
+    const attachBadge  = attachParts
+      ? '<span style="background:' + attachParts[0] + ';color:' + attachParts[1] + ';padding:2px 7px;border-radius:10px;font-size:10px;font-weight:700;white-space:nowrap;">' + r.attachment + '</span>'
+      : '<span style="color:var(--text-muted);font-size:11px;">—</span>';
     return '<tr>'
       + '<td style="white-space:nowrap;font-size:11px;">' + fmtDate(r.opportunity_date) + '</td>'
       + '<td style="font-size:12px;max-width:160px;">' + (r.customer||'') + '</td>'
@@ -564,6 +579,7 @@ function renderPipelineTable(data) {
       + '<td>' + ownerBadge + '</td>'
       + '<td style="font-size:11px;color:var(--text-muted);">' + fmtDate(r.expected_close_date) + '</td>'
       + '<td style="text-align:center;">' + noteIcon + '</td>'
+      + '<td style="text-align:center;">' + attachBadge + '</td>'
       + '<td style="white-space:nowrap;">'
       + '<button class="btn btn-ghost btn-sm" onclick="openEditPipeline(' + r.id + ')">✏️</button> '
       + '<button class="btn btn-ghost btn-sm" onclick="deletePipeline(' + r.id + ')" style="color:var(--danger);">🗑</button>'
@@ -610,6 +626,7 @@ async function openEditPipeline(id) {
   $('pf_financing').value       = r.financing  || 0;
   $('pf_stage').value           = r.stage;
   $('pf_notes').value           = r.notes || '';
+  if ($('pf_attachment')) $('pf_attachment').value = r.attachment || '';
   txt('pipelineModalTitle', 'Edit Opportunity');
   $('pipelineModal').classList.add('open');
   updateMarginPreview();
@@ -633,6 +650,7 @@ async function savePipeline() {
     probability_pct:   $('pf_stage').value === 'Quotation' ? 0.6 : ($('pf_stage').value === 'Won' ? 1.0 : 0),
     sales_owner:       $('pf_sales_owner').value,
     notes:             $('pf_notes').value,
+    attachment:        $('pf_attachment') ? $('pf_attachment').value || null : null,
   };
   try {
     const url = id ? '/api/pipeline/' + id : '/api/pipeline';
@@ -712,7 +730,10 @@ async function loadP4() {
         + '<div class="crm-top">'
         + '<div class="crm-no" style="' + (isIrma ? 'background:var(--danger);' : '') + '">' + a.sort_order + '</div>'
         + '<div class="crm-name">' + a.company + '</div>'
+        + '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">'
         + '<span class="cstat-pill ' + (isEproc ? 'eproc' : '') + '">' + (a.status||'—') + '</span>'
+        + (function(){ var ps = classifyPipelineStage(a.pipeline); return '<span class="' + ps.cssClass + '" style="font-size:10px;">' + ps.icon + ' ' + ps.stage + '</span><span class="fu-pill">' + ps.followUp + '</span>'; })()
+        + '</div>'
         + '</div>'
         + '<div class="crm-body">'
         + '<div class="crm-row"><span class="crm-lbl">Idea</span><span class="crm-val">' + (a.idea||'—') + '</span></div>'
@@ -801,7 +822,29 @@ function renderActivitiesTable(data) {
   );
 }
 
-function openAddActivity()   { $('activityModal').classList.add('open'); }
+function openAddActivity() {
+  $('activityForm').reset();
+  // Populate Customer Visited dropdown dari CRM accounts
+  const sel = $('af_customer');
+  if (sel) {
+    // Kalau sudah ada opsi selain placeholder, skip fetch
+    if (sel.options.length <= 1) {
+      api('/api/crm/accounts')
+        .then(function(accounts) {
+          accounts.forEach(function(a) {
+            const opt = document.createElement('option');
+            opt.value = a.company;
+            opt.textContent = a.company;
+            sel.appendChild(opt);
+          });
+        })
+        .catch(function() {}); // silent — fallback ke select kosong
+    } else {
+      sel.value = ''; // reset ke placeholder
+    }
+  }
+  $('activityModal').classList.add('open');
+}
 function closeActivityModal(){ $('activityModal').classList.remove('open'); }
 
 async function saveActivity() {

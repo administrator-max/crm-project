@@ -168,11 +168,11 @@
   </div>
 
   <div class="mgrid" style="grid-template-columns:repeat(5,1fr);">
-    <div class="mc teal"><div class="micon">📋</div><div class="mlbl">Total Deals</div><div class="mval" id="mc-total-deals">—</div><div class="msub" id="mc-deals-sub">— Active · — Lost</div></div>
-    <div class="mc success"><div class="micon">💰</div><div class="mlbl">Active Revenue</div><div class="mval xs" id="mc-pipeline-rev">—</div><div class="msub">Quotation stage</div></div>
+    <div class="mc teal"><div class="micon">📋</div><div class="mlbl">Total Inquiry</div><div class="mval" id="mc-total-deals">—</div><div class="msub" id="mc-deals-sub">— Active · — Lost</div></div>
+    <div class="mc success"><div class="micon">💰</div><div class="mlbl">Active Inquiry</div><div class="mval xs" id="mc-pipeline-rev">—</div><div class="msub">Quotation stage</div></div>
     <div class="mc accent"><div class="micon">📈</div><div class="mlbl">Active Margin</div><div class="mval xs" id="mc-pipeline-margin">—</div><div class="msub" id="mc-avg-margin-sub">Avg margin —%</div></div>
-    <div class="mc"><div class="micon">🎯</div><div class="mlbl">Weighted Pipeline</div><div class="mval xs" id="mc-weighted-pipeline">—</div><div class="msub">Prob-adjusted forecast</div></div>
-    <div class="mc danger"><div class="micon">❌</div><div class="mlbl">Lost Revenue</div><div class="mval xs" id="mc-lost-revenue">—</div><div class="msub" id="mc-lost-sub">— deals</div></div>
+    <div class="mc"><div class="micon">🎯</div><div class="mlbl">Weighted Inquiry</div><div class="mval xs" id="mc-weighted-pipeline">—</div><div class="msub">Prob-adjusted forecast</div></div>
+    <div class="mc danger"><div class="micon">❌</div><div class="mlbl">Lost Inquiry</div><div class="mval xs" id="mc-lost-revenue">—</div><div class="msub" id="mc-lost-sub">— deals</div></div>
   </div>
 
   <!-- ROW 1: Funnel + Owner Performance side by side -->
@@ -209,9 +209,9 @@
       </div>
     </div>
 
-    <!-- Sales Owner Performance -->
+    <!-- Sales Person Performance -->
     <div class="card">
-      <div class="ch"><div class="ct"><div class="ci">👤</div>Sales Owner Performance — Active Pipeline</div></div>
+      <div class="ch"><div class="ct"><div class="ci">👤</div>Sales Person Performance — Active Pipeline</div></div>
       <div class="cb" id="ownerPerf"><div class="loader-wrap"><div class="loader"></div></div></div>
     </div>
 
@@ -220,10 +220,10 @@
   <!-- ROW 2: 3 charts in equal columns -->
   <div class="g3" style="margin-bottom:20px;">
 
-    <!-- Revenue by Customer (horizontal bar) -->
+    <!-- Inquiry by Customer (horizontal bar) -->
     <div class="card">
       <div class="ch">
-        <div class="ct"><div class="ci">📊</div>Revenue by Customer</div>
+        <div class="ct"><div class="ci">📊</div>Inquiry by Customer</div>
         <span style="font-size:11px;color:var(--text-muted);">Active pipeline only</span>
       </div>
       <div class="cb">
@@ -232,10 +232,10 @@
       </div>
     </div>
 
-    <!-- Revenue by Payment Term (doughnut) -->
+    <!-- Inquiry by Payment Term (doughnut) -->
     <div class="card">
       <div class="ch">
-        <div class="ct"><div class="ci">💳</div>Revenue by Payment Term</div>
+        <div class="ct"><div class="ci">💳</div>Inquiry by Payment Term</div>
         <span style="font-size:11px;color:var(--text-muted);">Active pipeline only</span>
       </div>
       <div class="cb">
@@ -244,10 +244,10 @@
       </div>
     </div>
 
-    <!-- Revenue Split by Owner (doughnut) -->
+    <!-- Inquiry Split by Person (doughnut) -->
     <div class="card">
       <div class="ch">
-        <div class="ct"><div class="ci">🥧</div>Revenue Split by Owner</div>
+        <div class="ct"><div class="ci">🥧</div>Inquiry Split by Person</div>
         <span style="font-size:11px;color:var(--text-muted);">Active pipeline only</span>
       </div>
       <div class="cb">
@@ -272,7 +272,7 @@
           <option value="Lost">Lost</option>
         </select>
         <select class="fsel" id="ownerFilter" onchange="filterPipeline()">
-          <option value="">All Owners</option>
+          <option value="">All Persons</option>
           <option value="Jordan">Jordan</option>
           <option value="Irma">Irma</option>
         </select>
@@ -282,7 +282,7 @@
           <thead><tr>
             <th>Date</th><th>Customer</th><th>Location</th><th>Product</th>
             <th class="num">Vol (Kg)</th><th class="num">Revenue</th><th class="num">Margin</th><th class="num">M%</th>
-            <th>Source</th><th>Pay</th><th>Stage</th><th>Prob</th><th>Owner</th><th>Close</th><th>Notes</th><th></th>
+            <th>Source</th><th>Pay</th><th>Stage</th><th>Prob</th><th>Person</th><th>Close</th><th>Notes</th><th>Attach</th><th></th>
           </tr></thead>
           <tbody id="pipelineTbody"></tbody>
         </table>
@@ -356,7 +356,7 @@
       <input type="hidden" id="pipelineFormId">
       <div class="form-grid">
         <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="pf_date" required></div>
-        <div class="form-group"><label class="form-label">Sales Owner *</label>
+        <div class="form-group"><label class="form-label">Sales Person *</label>
           <select class="form-select" id="pf_sales_owner" required><option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option></select>
         </div>
         <div class="form-group full"><label class="form-label">Customer *</label><input type="text" class="form-input" id="pf_customer" required></div>
@@ -376,6 +376,16 @@
             <option value="Inquiries">Inquiries (10%)</option><option value="Qualified Leads">Qualified Leads (25%)</option>
             <option value="Technical Discussion">Technical Discussion (50%)</option><option value="Quotation" selected>Quotation (60%)</option>
             <option value="Negotiation">Negotiation (85%)</option><option value="Won">Won (100%)</option><option value="Lost">Lost</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Attachment</label>
+          <select class="form-select" id="pf_attachment">
+            <option value="">— None —</option>
+            <option value="Quotation">Quotation</option>
+            <option value="PO">PO</option>
+            <option value="Payment">Payment</option>
+            <option value="Delivery Order">Delivery Order</option>
+            <option value="Invoice">Invoice</option>
           </select>
         </div>
         <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="pf_notes" rows="2"></textarea></div>
@@ -399,7 +409,11 @@
         <div class="form-group"><label class="form-label">Sales Person *</label>
           <select class="form-select" id="af_person" required><option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option></select>
         </div>
-        <div class="form-group full"><label class="form-label">Customer Visited</label><input type="text" class="form-input" id="af_customer"></div>
+        <div class="form-group full"><label class="form-label">Customer Visited (Account)</label>
+          <select class="form-select" id="af_customer">
+            <option value="">— Select Account —</option>
+          </select>
+        </div>
         <div class="form-group"><label class="form-label">Calls Made</label><input type="number" class="form-input" id="af_calls" value="0" min="0"></div>
         <div class="form-group"><label class="form-label">Meetings</label><input type="number" class="form-input" id="af_meetings" value="0" min="0"></div>
         <div class="form-group"><label class="form-label">Quotations Sent</label><input type="number" class="form-input" id="af_quotations" value="0" min="0"></div>

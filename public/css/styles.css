@@ -267,3 +267,22 @@ body {
   .mfg, .crm-grid, .pgrid, .form-grid { grid-template-columns: 1fr; }
   .form-group.full { grid-column: 1; }
 }
+/* ── Pipeline Stage Badges (P4 Classification) ── */
+.ps-new-active { display:inline-flex; align-items:center; gap:5px; padding:4px 11px; border-radius:20px; font-size:11px; font-weight:700; background:#E3F0FF; color:#1A5AA0; border:1px solid #B3D1F5; }
+.ps-hot-call   { display:inline-flex; align-items:center; gap:5px; padding:4px 11px; border-radius:20px; font-size:11px; font-weight:700; background:#FDEDEC; color:#C0392B; border:1px solid #F5B7B1; }
+.ps-warm-call  { display:inline-flex; align-items:center; gap:5px; padding:4px 11px; border-radius:20px; font-size:11px; font-weight:700; background:#FEF9E7; color:#B7770D; border:1px solid #F9E4A0; }
+.ps-cold-call  { display:inline-flex; align-items:center; gap:5px; padding:4px 11px; border-radius:20px; font-size:11px; font-weight:700; background:#F4F6F8; color:#5D6D7E; border:1px solid #CDD5DC; }
+.fu-pill       { display:inline-block; padding:2px 9px; border-radius:12px; font-size:10px; font-weight:600; background:#E8F5E9; color:#1E8449; margin-left:6px; }
+.pipeline-stage-col { min-width:130px; }
+
+/* ── Section separator (compat lama) ── */
+.ssep { font-family:'Sora',sans-serif; font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:1px; color:var(--text-muted); display:flex; align-items:center; gap:10px; margin:20px 0 14px; }
+.ssep::after { content:''; flex:1; height:1px; background:var(--border); }
+
+/* ── Scrollable tables ── */
+.tscroll { overflow-x: auto; }
+.tscroll::-webkit-scrollbar { height: 4px; }
+.tscroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+/* ── Activity log ── */
+.activity-row td { vertical-align: top; }
