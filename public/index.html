@@ -35,10 +35,10 @@
 <nav class="nav-tabs">
   <div class="tab active" onclick="showPage('p1')" id="tab-p1"><span>🗺️</span> Market Blueprint</div>
   <div class="tab" onclick="showPage('p2')" id="tab-p2"><span>🔩</span> Product Grade</div>
-  <div class="tab" onclick="showPage('p3')" id="tab-p3"><span>📊</span> Sales Pipeline <span class="tbadge" id="badge-p3">—</span></div>
-  <div class="tab" onclick="showPage('p4')" id="tab-p4"><span>🤝</span> Customer Relationship <span class="tbadge orange" id="badge-p4">—</span></div>
+  <div class="tab" onclick="showPage('p3')" id="tab-p3"><span>📊</span> Sales Pipeline</div>
+  <div class="tab" onclick="showPage('p4')" id="tab-p4"><span>🤝</span> Customer List</div>
+  <div class="tab" onclick="showPage('px')" id="tab-px"><span>🏭</span> Supplier List</div>
   <div class="tab" onclick="showPage('p5')" id="tab-p5"><span>📋</span> Sales Activity</div>
-  <div class="tab" onclick="showPage('px')" id="tab-px"><span>⚙️</span> Equipment MRO</div>
 </nav>
 
 <div class="main">
@@ -282,7 +282,7 @@
           <thead><tr>
             <th>Date</th><th>Customer</th><th>Location</th><th>Product</th>
             <th class="num">Vol (Kg)</th><th class="num">Revenue</th><th class="num">Margin</th><th class="num">M%</th>
-            <th>Source</th><th>Pay</th><th>Stage</th><th>Prob</th><th>Person</th><th>Close</th><th>Notes</th><th>Attach</th><th></th>
+            <th>Source</th><th>Pay</th><th>Stage</th><th>Prob</th><th>Person</th><th>Close</th><th>Notes</th><th>Attach</th><th>Action</th><th></th>
           </tr></thead>
           <tbody id="pipelineTbody"></tbody>
         </table>
@@ -295,7 +295,7 @@
      P4 — CUSTOMER RELATIONSHIP
 ═══════════════════════════════════ -->
 <div class="page" id="page-p4">
-  <div class="ph"><div><div class="pt">Customer Relationship</div><div class="ps" id="p4-subtitle">19 active CRM accounts — ongoing inquiries, contacts &amp; next steps</div></div><button class="btn btn-primary" onclick="openAddInquiry()">+ Add Inquiry</button></div>
+  <div class="ph"><div><div class="pt">Customer List</div><div class="ps" id="p4-subtitle">25 active CRM accounts — ongoing inquiries, contacts &amp; next steps</div></div><button class="btn btn-primary" onclick="openAddInquiry()">+ Add Inquiry</button></div>
   <div class="mgrid" style="grid-template-columns:repeat(4,1fr);">
     <div class="mc"><div class="micon">🤝</div><div class="mlbl">Total Accounts</div><div class="mval" id="mc-crm-accounts">—</div><div class="msub">Active CRM contacts</div></div>
     <div class="mc teal"><div class="micon">🔍</div><div class="mlbl">On-going Inquiry</div><div class="mval" id="mc-crm-inquiries">—</div><div class="msub">Active relationship mgmt</div></div>
@@ -306,7 +306,7 @@
   <div class="card" style="margin-top:20px;">
     <div class="ch"><div class="ct"><div class="ci">🔗</div>Pipeline Connection</div></div>
     <div class="cb np"><table class="dt">
-      <thead><tr><th>Account</th><th>Pipeline Deals</th><th class="num">Active Revenue</th><th class="num">Active Margin</th><th>Stage</th></tr></thead>
+      <thead><tr><th>Account</th><th>Pipeline Deals</th><th class="num">Active Revenue</th><th class="num">Active Margin</th><th>Stage</th><th>Action</th></tr></thead>
       <tbody id="crmPipelineTable"></tbody>
     </table></div>
   </div>
@@ -328,15 +328,55 @@
 ═══════════════════════════════════ -->
 <div class="page" id="page-px">
   <div class="ph">
-    <div><div class="pt">Equipment MRO Model</div><div class="ps">Maintenance, Repair &amp; Operations — wear part demand modelling</div></div>
-    <button class="btn btn-primary" onclick="openAddMRO()">+ Add MRO Entry</button>
+    <div><div class="pt">Supplier List</div><div class="ps">Mill, Trading Office &amp; Distributor / Fabricator network</div></div>
   </div>
-  <div class="mgrid" style="grid-template-columns:repeat(3,1fr);">
-    <div class="mc"><div class="micon">⚙️</div><div class="mlbl">MRO Entries</div><div class="mval" id="mc-mro-entries">—</div><div class="msub">Equipment tracked</div></div>
-    <div class="mc teal"><div class="micon">📊</div><div class="mlbl">Est. Annual Demand</div><div class="mval sm" id="mc-mro-total">— T</div><div class="msub">Total wear parts</div></div>
-    <div class="mc accent"><div class="micon">🚜</div><div class="mlbl">HE Market Potential</div><div class="mval sm">36,904 MT</div><div class="msub">WRP 8% of 461,300 MT OW</div></div>
+
+  <div class="mgrid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px;">
+    <div class="mc"><div class="micon">🏭</div><div class="mlbl">Total Mills</div><div class="mval" id="mc-sl-mills">—</div><div class="msub">Global + China</div></div>
+    <div class="mc accent"><div class="micon">🚢</div><div class="mlbl">Trading Offices</div><div class="mval" id="mc-sl-trading">—</div><div class="msub" id="mc-sl-trading-vol">— MT</div></div>
+    <div class="mc teal"><div class="micon">🔧</div><div class="mlbl">Fabricators</div><div class="mval" id="mc-sl-fab">—</div><div class="msub" id="mc-sl-fab-vol">— MT</div></div>
+    <div class="mc success"><div class="micon">🏪</div><div class="mlbl">Distributors</div><div class="mval" id="mc-sl-dist">—</div><div class="msub" id="mc-sl-dist-vol">— MT</div></div>
   </div>
-  <div class="card"><div class="cb" id="mroContent"><div class="loader-wrap"><div class="loader"></div></div></div></div>
+
+  <div style="display:flex;gap:4px;margin-bottom:16px;border-bottom:2px solid var(--border);padding-bottom:0;">
+    <button id="sl-tab-mill"    onclick="showSlTab('mill')"    class="sl-tab sl-tab-active">🏭 Mill</button>
+    <button id="sl-tab-trading" onclick="showSlTab('trading')" class="sl-tab">🚢 Trading Office</button>
+    <button id="sl-tab-dist"    onclick="showSlTab('dist')"    class="sl-tab">🏪 Distributor</button>
+    <button id="sl-tab-fab"     onclick="showSlTab('fab')"     class="sl-tab">🔧 Fabricator</button>
+  </div>
+
+  <div id="sl-pane-mill" class="card">
+    <div class="ch"><div class="ct"><div class="ci">🏭</div>Mill — Global &amp; China Manufacturers</div></div>
+    <div class="cb np"><div class="tscroll"><table class="dt">
+      <thead><tr><th>#</th><th>Brand</th><th>Mill Name</th><th>Country / Province</th><th>Type</th></tr></thead>
+      <tbody id="slMillBody"><tr><td colspan="5"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
+    </table></div></div>
+  </div>
+
+  <div id="sl-pane-trading" class="card" style="display:none;">
+    <div class="ch"><div class="ct"><div class="ci">🚢</div>Trading Office — Market Share by Volume</div></div>
+    <div class="cb np"><div class="tscroll"><table class="dt">
+      <thead><tr><th>#</th><th>Company</th><th>Brand</th><th class="num">Volume (MT)</th><th>Market Share</th></tr></thead>
+      <tbody id="slTradingBody"><tr><td colspan="5"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
+    </table></div></div>
+  </div>
+
+  <div id="sl-pane-dist" class="card" style="display:none;">
+    <div class="ch"><div class="ct"><div class="ci">🏪</div>Distributor</div></div>
+    <div class="cb np"><div class="tscroll"><table class="dt">
+      <thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Volume (MT)</th><th>Size Range</th><th>Remarks</th><th>API</th></tr></thead>
+      <tbody id="slDistBody"><tr><td colspan="7"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
+    </table></div></div>
+  </div>
+
+  <div id="sl-pane-fab" class="card" style="display:none;">
+    <div class="ch"><div class="ct"><div class="ci">🔧</div>Fabricator</div></div>
+    <div class="cb np"><div class="tscroll"><table class="dt">
+      <thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Volume (MT)</th><th>Size Range</th><th>Remarks</th><th>API</th></tr></thead>
+      <tbody id="slFabBody"><tr><td colspan="7"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
+    </table></div></div>
+  </div>
+
 </div><!-- end page-px -->
 
 </div><!-- end .main -->
@@ -402,8 +442,9 @@
 <!-- Activity Modal -->
 <div class="modal-overlay" id="activityModal">
   <div class="modal">
-    <div class="modal-title"><span>Log Sales Activity</span><button class="modal-close" onclick="closeActivityModal()">✕</button></div>
+    <div class="modal-title"><span id="activityModalTitle">Log Sales Activity</span><button class="modal-close" onclick="closeActivityModal()">✕</button></div>
     <form id="activityForm" onsubmit="event.preventDefault(); saveActivity();">
+      <input type="hidden" id="af_activity_id">
       <div class="form-grid">
         <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="af_date" required></div>
         <div class="form-group"><label class="form-label">Sales Person *</label>
@@ -412,6 +453,12 @@
         <div class="form-group full"><label class="form-label">Customer Visited (Account)</label>
           <select class="form-select" id="af_customer">
             <option value="">— Select Account —</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Execution</label>
+          <select class="form-select" id="af_execution">
+            <option value="Planning">📋 Planning</option>
+            <option value="Actual">✅ Actual</option>
           </select>
         </div>
         <div class="form-group"><label class="form-label">Calls Made</label><input type="number" class="form-input" id="af_calls" value="0" min="0"></div>
@@ -423,33 +470,7 @@
       </div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" onclick="closeActivityModal()">Cancel</button>
-        <button type="submit" class="btn btn-primary">Log Activity</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- MRO Modal -->
-<div class="modal-overlay" id="mroModal">
-  <div class="modal">
-    <div class="modal-title"><span id="mroModalTitle">MRO Entry</span><button class="modal-close" onclick="closeMROModal()">✕</button></div>
-    <form id="mroForm" onsubmit="event.preventDefault(); saveMRO();">
-      <input type="hidden" id="mroFormId">
-      <div class="form-grid">
-        <div class="form-group"><label class="form-label">Customer</label><input type="text" class="form-input" id="mf_customer"></div>
-        <div class="form-group"><label class="form-label">Site</label><input type="text" class="form-input" id="mf_site"></div>
-        <div class="form-group full"><label class="form-label">Equipment Type</label><input type="text" class="form-input" id="mf_equipment_type" placeholder="e.g. Excavator, Dump Truck"></div>
-        <div class="form-group"><label class="form-label">Equipment Qty</label><input type="number" class="form-input" id="mf_equipment_qty" value="0" min="0" oninput="updateMROPreview()"></div>
-        <div class="form-group"><label class="form-label">Wear Part</label><input type="text" class="form-input" id="mf_wear_part" placeholder="e.g. Bucket liner"></div>
-        <div class="form-group"><label class="form-label">Replacement Cycle (Months)</label><input type="number" class="form-input" id="mf_cycle" value="12" min="0.1" step="0.1" oninput="updateMROPreview()"></div>
-        <div class="form-group"><label class="form-label">Plate Weight per Repl. (kg)</label><input type="number" class="form-input" id="mf_weight" value="0" min="0" step="0.1" oninput="updateMROPreview()"></div>
-        <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="mf_notes" rows="2"></textarea></div>
-      </div>
-      <div id="mf_demand_preview" style="font-size:12px;color:var(--primary);font-weight:600;margin-top:8px;padding:8px 12px;background:#E3F0FF;border-radius:6px;">Est. Annual Demand: 0.0000 T</div>
-      <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Formula: (Qty × Weight × 12 / Cycle) / 1000</div>
-      <div class="form-actions">
-        <button type="button" class="btn btn-ghost" onclick="closeMROModal()">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save Entry</button>
+        <button type="submit" class="btn btn-primary">Save Activity</button>
       </div>
     </form>
   </div>

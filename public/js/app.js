@@ -29,6 +29,94 @@ function classifyPipelineStage(pipeline) {
   return { stage: 'Cold Call', followUp: 'Follow Up >30 days', cssClass: 'ps-cold-call', icon: '⚪' };
 }
 
+// ─── ACTION OPTIONS (Pipeline inline edit) ───────────────────
+const ACTION_OPTIONS = [
+  { value: '',                    label: '— None —',              cls: 'a-'  },
+  { value: 'Follow Up 0-7 days',  label: 'Follow Up 0–7 days',   cls: 'a0'  },
+  { value: 'Follow Up 7-14 days', label: 'Follow Up 7–14 days',  cls: 'a7'  },
+  { value: 'Follow Up 14-28 days',label: 'Follow Up 14–28 days', cls: 'a14' },
+  { value: 'Follow Up >30 days',  label: 'Follow Up >30 days',   cls: 'a30' },
+];
+
+function actionClass(val) {
+  if (!val) return 'a-';
+  if (val.includes('0-7'))   return 'a0';
+  if (val.includes('7-14'))  return 'a7';
+  if (val.includes('14-28')) return 'a14';
+  if (val.includes('>30'))   return 'a30';
+  return 'a-';
+}
+
+async function updateAction(id, val) {
+  // Optimistic UI: update class immediately
+  const sel = document.querySelector('.action-sel[data-id="' + id + '"]');
+  if (sel) {
+    sel.className = 'action-sel ' + actionClass(val);
+  }
+  try {
+    const r = await fetch('/api/pipeline/' + id + '/action', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: val || null }),
+    });
+    if (!r.ok) throw new Error('Update failed: ' + r.status);
+    // Sync cache
+    const row = _pipelineData.find(x => x.id === id);
+    if (row) row.action = val || null;
+    showToast('Action updated');
+  } catch (e) {
+    showToast(e.message, 'error');
+    // Revert UI
+    if (sel) sel.className = 'action-sel ' + actionClass(sel.dataset.prev || '');
+  }
+}
+
+// Submit action dari tombol Save di Pipeline Connection table
+async function submitCompanyAction(accountId, company) {
+  const sel = document.getElementById('cact-' + accountId);
+  if (!sel) return;
+  const val = sel.value;
+  await updateCompanyAction(accountId, company, val);
+  // Update data-prev setelah berhasil save
+  sel.dataset.prev = val;
+}
+
+// Update action per company (dari Pipeline Connection table di Customer List)
+async function updateCompanyAction(accountId, company, val) {
+  // Optimistic UI
+  document.querySelectorAll('.crm-action-sel[data-account-id="' + accountId + '"]').forEach(function(sel) {
+    sel.className = 'action-sel crm-action-sel ' + actionClass(val);
+    sel.dataset.prev = val;
+  });
+  try {
+    const r = await fetch('/api/crm/accounts/' + accountId + '/action', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: val || null }),
+    });
+    if (!r.ok) throw new Error('Update failed: ' + r.status);
+    // Sync _crmCache
+    const acct = _crmCache.find(function(a) { return a.id === accountId; });
+    if (acct) acct.action = val || null;
+    // Sync _pipelineData: update company_action untuk semua row milik company ini
+    _pipelineData.forEach(function(row) {
+      if ((row.customer||'').toLowerCase().trim() === company.toLowerCase().trim()) {
+        row.company_action = val || null;
+      }
+    });
+    // Re-render pipeline table agar kolom Action ter-update (read-only dari company)
+    renderPipelineTable(_pipelineData);
+    showToast('Action updated — ' + company);
+  } catch (e) {
+    showToast(e.message, 'error');
+    // Revert
+    document.querySelectorAll('.crm-action-sel[data-account-id="' + accountId + '"]').forEach(function(sel) {
+      sel.value = sel.dataset.prev || '';
+      sel.className = 'action-sel crm-action-sel ' + actionClass(sel.dataset.prev || '');
+    });
+  }
+}
+
 // ─── TOAST ───────────────────────────────────────────────────
 function showToast(msg, type) {
   const el = document.createElement('div');
@@ -59,7 +147,7 @@ const TT = { backgroundColor: '#0D1B2A', titleFont: { family: 'Sora', size: 12 }
 const PAL = ['#0B3D6B','#1A5AA0','#1A7F7A','#2AA9A3','#E8A020','#D4890A','#6B8EBE','#8EB4D8','#A0C4E0','#B8D4E8'];
 
 // ─── PAGE NAVIGATION ─────────────────────────────────────────
-const PAGE_LOADERS = { p1: loadP1, p2: loadP2, p3: loadP3, p4: loadP4, p5: loadP5, px: loadPX };
+const PAGE_LOADERS = { p1: loadP1, p2: loadP2, p3: loadP3, p4: loadP4, p5: loadP5, px: loadPX }; // px = Supplier List
 
 function showPage(id) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -364,7 +452,7 @@ async function loadP3() {
     console.error('P3 error:', e);
     htm('ownerPerf',    renderError(e, 'Sales Pipeline'));
     htm('funnelActive', renderError(e, 'Sales Pipeline'));
-    htm('pipelineTbody', '<tr><td colspan="17" style="padding:20px;">' + e.message + '</td></tr>');
+    htm('pipelineTbody', '<tr><td colspan="18" style="padding:20px;">' + e.message + '</td></tr>');
   }
 }
 
@@ -546,7 +634,7 @@ function renderOwnerChart(data) {
 
 function renderPipelineTable(data) {
   if (!data.length) {
-    htm('pipelineTbody', '<tr><td colspan="17" style="text-align:center;padding:40px;color:var(--text-muted);">No pipeline data — run node db/seed.js</td></tr>');
+    htm('pipelineTbody', '<tr><td colspan="18" style="text-align:center;padding:40px;color:var(--text-muted);">No pipeline data — run node db/seed.js</td></tr>');
     txt('tableCount', 'No records');
     return;
   }
@@ -562,6 +650,13 @@ function renderPipelineTable(data) {
     const attachParts  = r.attachment && ATTACH_COLORS[r.attachment] ? ATTACH_COLORS[r.attachment].split(':') : null;
     const attachBadge  = attachParts
       ? '<span style="background:' + attachParts[0] + ';color:' + attachParts[1] + ';padding:2px 7px;border-radius:10px;font-size:10px;font-weight:700;white-space:nowrap;">' + r.attachment + '</span>'
+      : '<span style="color:var(--text-muted);font-size:11px;">—</span>';
+    // Action read-only: diambil dari company_action (set di Pipeline Connection table)
+    const companyAction = r.company_action || '';
+    const ATTACH_ACT = { 'Follow Up 0-7 days':'#E8F5E9:#1E8449', 'Follow Up 7-14 days':'#E3F0FF:#1A5AA0', 'Follow Up 14-28 days':'#FFF8E1:#B7770D', 'Follow Up >30 days':'#F4F6F8:#5D6D7E' };
+    const actParts = companyAction && ATTACH_ACT[companyAction] ? ATTACH_ACT[companyAction].split(':') : null;
+    const actionBadge = actParts
+      ? '<span style="background:' + actParts[0] + ';color:' + actParts[1] + ';padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;white-space:nowrap;">' + companyAction + '</span>'
       : '<span style="color:var(--text-muted);font-size:11px;">—</span>';
     return '<tr>'
       + '<td style="white-space:nowrap;font-size:11px;">' + fmtDate(r.opportunity_date) + '</td>'
@@ -580,6 +675,7 @@ function renderPipelineTable(data) {
       + '<td style="font-size:11px;color:var(--text-muted);">' + fmtDate(r.expected_close_date) + '</td>'
       + '<td style="text-align:center;">' + noteIcon + '</td>'
       + '<td style="text-align:center;">' + attachBadge + '</td>'
+      + '<td style="text-align:center;">' + actionBadge + '</td>'
       + '<td style="white-space:nowrap;">'
       + '<button class="btn btn-ghost btn-sm" onclick="openEditPipeline(' + r.id + ')">✏️</button> '
       + '<button class="btn btn-ghost btn-sm" onclick="deletePipeline(' + r.id + ')" style="color:var(--danger);">🗑</button>'
@@ -652,6 +748,7 @@ async function savePipeline() {
     sales_owner:       $('pf_sales_owner').value,
     notes:             $('pf_notes').value,
     attachment:        $('pf_attachment') ? $('pf_attachment').value || null : null,
+    // action TIDAK dikirim dari form modal — diupdate inline di tabel via PATCH
   };
   try {
     const url = id ? '/api/pipeline/' + id : '/api/pipeline';
@@ -708,7 +805,7 @@ async function loadP4() {
     if (badge) badge.textContent = accounts.length;
     // Update subtitle with live count
     const subtitle = $('p4-subtitle');
-    if (subtitle) subtitle.textContent = accounts.length + ' active CRM accounts — ongoing inquiries, contacts & next steps';
+    if (subtitle) subtitle.textContent = accounts.length + ' active customer accounts — ongoing inquiries, contacts & next steps';
 
     if (!accounts.length) {
       htm('crmCards', '<div style="padding:40px;text-align:center;color:var(--text-muted);">No CRM accounts — run node db/seed.js</div>');
@@ -730,27 +827,37 @@ async function loadP4() {
           + '</div>';
       }).join('');
 
-      // Fallback: subsector dari kolom baru, atau dari sub_sectors array (data lama)
+      // Fallback: subsector dan nextstep
       const subsectorVal = a.subsector
         || (a.sub_sectors && a.sub_sectors.length ? a.sub_sectors.map(s => s.sector_name).join(' · ') : '—');
-      // Fallback: nextstep dari kolom baru, atau dari next_steps array (data lama)
       const nextstepVal  = a.nextstep
         || (a.next_steps  && a.next_steps.length  ? a.next_steps.map(n => n.step_text).join(' | ')  : '—');
 
+      // Activity stats dari sales_activities
+      const acts = a.activity_stats || {};
+      const hasActs = +acts.total_calls > 0 || +acts.total_meetings > 0 || +acts.total_quotations > 0;
+      const actsHtml = hasActs
+        ? '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">'
+          + (+acts.total_calls    > 0 ? '<span style="font-size:10px;background:var(--surface2);padding:2px 7px;border-radius:8px;color:var(--text-muted);">📞 ' + acts.total_calls + ' calls</span>' : '')
+          + (+acts.total_meetings > 0 ? '<span style="font-size:10px;background:var(--surface2);padding:2px 7px;border-radius:8px;color:var(--text-muted);">🤝 ' + acts.total_meetings + ' meetings</span>' : '')
+          + (+acts.total_quotations > 0 ? '<span style="font-size:10px;background:var(--surface2);padding:2px 7px;border-radius:8px;color:var(--primary);">📄 ' + acts.total_quotations + ' quotations</span>' : '')
+          + (acts.last_visit ? '<span style="font-size:10px;color:var(--text-muted);">Last: ' + fmtDate(acts.last_visit) + '</span>' : '')
+          + '</div>'
+        : '';
+
+      // Status pill only — stage & follow-up dihapus dari halaman ini
       return '<div class="crm-card ' + (isIrma ? 'irma' : 'jordan') + '">'
         + '<div class="crm-top">'
         + '<div class="crm-no" style="' + (isIrma ? 'background:var(--danger);' : '') + '">' + a.sort_order + '</div>'
         + '<div class="crm-name">' + a.company + '</div>'
-        + '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">'
         + '<span class="cstat-pill ' + (isEproc ? 'eproc' : '') + '">' + (a.status||'—') + '</span>'
-        + (function(){ var ps = classifyPipelineStage(a.pipeline); return '<span class="' + ps.cssClass + '" style="font-size:10px;">' + ps.icon + ' ' + ps.stage + '</span><span class="fu-pill">' + ps.followUp + '</span>'; })()
-        + '</div>'
         + '</div>'
         + '<div class="crm-body">'
         + '<div class="crm-row"><span class="crm-lbl">Idea</span><span class="crm-val">' + (a.idea||'—') + '</span></div>'
         + '<div class="crm-row"><span class="crm-lbl">Sector</span><span class="crm-val" style="color:var(--text-muted);">' + subsectorVal + '</span></div>'
         + '<div class="crm-row"><span class="crm-lbl">Next</span><span class="crm-val" style="font-size:11px;color:var(--text-secondary);">' + nextstepVal + '</span></div>'
         + (contacts ? '<div style="margin-top:8px;"><div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">👤 Contacts</div>' + contacts + '</div>' : '')
+        + actsHtml
         + '<div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;">'
         + '<span style="font-size:11px;color:var(--text-muted);">' + (a.synthesis||'') + '</span>'
         + badge
@@ -763,21 +870,37 @@ async function loadP4() {
         + '</div>';
     }).join('') + '</div>');
 
-    // Pipeline connection table — dengan stage classifier
+    // Pipeline connection table — editable action per company + Submit button
     const linked2 = accounts.filter(a => parseInt(a.pipeline && a.pipeline.total_deals || 0) > 0);
     htm('crmPipelineTable', linked2.length
       ? linked2.map(a => {
-          const ps = classifyPipelineStage(a.pipeline);
+          const ps          = classifyPipelineStage(a.pipeline);
+          const curAction   = a.action || '';
+          const safeCompany = a.company.replace(/'/g, "\\'");
+          const actionOpts  = ACTION_OPTIONS.map(o =>
+            '<option value="' + o.value + '"' + (curAction === o.value ? ' selected' : '') + '>' + o.label + '</option>'
+          ).join('');
+          const actionSel =
+            '<div style="display:flex;align-items:center;gap:6px;">'
+            + '<select class="action-sel crm-action-sel ' + actionClass(curAction) + '"'
+            + ' id="cact-' + a.id + '"'
+            + ' data-account-id="' + a.id + '"'
+            + ' data-prev="' + curAction + '"'
+            + ' onchange="this.className=\'action-sel crm-action-sel \'+actionClass(this.value)">'
+            + actionOpts + '</select>'
+            + '<button onclick="submitCompanyAction(' + a.id + ',\'' + safeCompany + '\')"'
+            + ' style="background:var(--primary);color:white;border:none;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;font-family:DM Sans,sans-serif;white-space:nowrap;">Save</button>'
+            + '</div>';
           return '<tr>'
             + '<td><b>' + a.company + '</b></td>'
             + '<td>' + a.pipeline.total_deals + ' inquiries (' + a.pipeline.lost_deals + ' lost · ' + a.pipeline.active_deals + ' active)</td>'
             + '<td class="num">' + fmtRp(a.pipeline.active_revenue||0) + '</td>'
             + '<td class="num">' + fmtRp(a.pipeline.active_margin||0)  + '</td>'
-            + '<td><span class="' + ps.cssClass + '">' + ps.icon + ' ' + ps.stage + '</span>'
-            + '<div style="font-size:10px;color:var(--text-muted);margin-top:2px;">' + ps.followUp + '</div></td>'
+            + '<td><span class="' + ps.cssClass + '">' + ps.icon + ' ' + ps.stage + '</span></td>'
+            + '<td style="min-width:200px;">' + actionSel + '</td>'
             + '</tr>';
         }).join('')
-      : '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:16px;">No pipeline links yet</td></tr>'
+      : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:16px;">No pipeline links yet</td></tr>'
     );
 
   } catch (e) {
@@ -814,60 +937,114 @@ function renderActivitiesTable(data) {
   }
   htm('activitiesContent',
     '<div class="tscroll"><table class="dt">'
-    + '<thead><tr><th>Date</th><th>Sales Person</th><th>Customer Visited</th>'
+    + '<thead><tr>'
+    + '<th>Date</th><th>Sales Person</th><th>Customer Visited</th>'
     + '<th class="num">Calls</th><th class="num">Meetings</th>'
     + '<th class="num">Quotations</th><th class="num">New Opps.</th>'
-    + '<th class="num">Deals Closed</th><th>Notes</th><th></th></tr></thead>'
-    + '<tbody>' + data.map(r =>
-        '<tr>'
-        + '<td style="white-space:nowrap;">' + fmtDate(r.activity_date) + '</td>'
-        + '<td>' + (r.sales_person === 'Jordan' ? '<span class="oj">Jordan</span>' : r.sales_person === 'Irma' ? '<span class="oi">Irma</span>' : (r.sales_person||'')) + '</td>'
-        + '<td>' + (r.customer_visited||'—') + '</td>'
-        + '<td class="num">' + r.calls_made + '</td>'
-        + '<td class="num">' + r.meetings + '</td>'
-        + '<td class="num">' + r.quotations_sent + '</td>'
-        + '<td class="num">' + r.new_opportunities + '</td>'
-        + '<td class="num">' + r.deals_closed + '</td>'
-        + '<td style="max-width:200px;font-size:12px;">' + (r.notes||'—') + '</td>'
-        + '<td><button class="btn btn-ghost btn-sm" onclick="deleteActivity(' + r.id + ')" style="color:var(--danger);">🗑</button></td>'
-        + '</tr>'
-      ).join('') + '</tbody></table></div>'
+    + '<th class="num">Deals Closed</th>'
+    + '<th>Execution</th>'
+    + '<th>Notes</th>'
+    + '<th>Audit</th>'
+    + '<th></th>'
+    + '</tr></thead>'
+    + '<tbody>' + data.map(function(r) {
+        var execBadge = r.execution === 'Actual'
+          ? '<span style="background:#E8F5E9;color:#1E8449;padding:2px 9px;border-radius:10px;font-size:10px;font-weight:700;">✅ Actual</span>'
+          : '<span style="background:#FFF8E1;color:#B7770D;padding:2px 9px;border-radius:10px;font-size:10px;font-weight:700;">📋 Planning</span>';
+        var auditHtml = r.updated_at
+          ? '<div style="font-size:10px;color:var(--text-muted);line-height:1.6;">'
+            + '<b>' + (r.updated_by || '—') + '</b><br>'
+            + fmtDate(r.updated_at)
+            + '</div>'
+          : '<div style="font-size:10px;color:var(--text-muted);">—</div>';
+        var personBadge = r.sales_person === 'Jordan' ? '<span class="oj">Jordan</span>'
+          : r.sales_person === 'Irma' ? '<span class="oi">Irma</span>'
+          : (r.sales_person||'');
+        return '<tr>'
+          + '<td style="white-space:nowrap;">' + fmtDate(r.activity_date) + '</td>'
+          + '<td>' + personBadge + '</td>'
+          + '<td>' + (r.customer_visited||'—') + '</td>'
+          + '<td class="num">' + r.calls_made + '</td>'
+          + '<td class="num">' + r.meetings + '</td>'
+          + '<td class="num">' + r.quotations_sent + '</td>'
+          + '<td class="num">' + r.new_opportunities + '</td>'
+          + '<td class="num">' + r.deals_closed + '</td>'
+          + '<td>' + execBadge + '</td>'
+          + '<td style="max-width:200px;font-size:12px;">' + (r.notes||'—') + '</td>'
+          + '<td style="min-width:110px;">' + auditHtml + '</td>'
+          + '<td style="white-space:nowrap;">'
+          + '<button class="btn btn-ghost btn-sm" onclick="openEditActivity(' + r.id + ')">✏️</button> '
+          + '<button class="btn btn-ghost btn-sm" onclick="deleteActivity(' + r.id + ')" style="color:var(--danger);">🗑</button>'
+          + '</td>'
+          + '</tr>';
+      }).join('') + '</tbody></table></div>'
   );
 }
 
 function openAddActivity() {
-  // Simpan options sebelum reset, karena form.reset() tidak menghapus options tapi mereset value
-  const sel = $('af_customer');
-  const hadOptions = sel && sel.options.length > 1;
-
+  const hadOptions = $('af_customer') && $('af_customer').options.length > 1;
   $('activityForm').reset();
-
-  // Populate Customer Visited dropdown dari CRM accounts
+  if ($('af_execution')) $('af_execution').value = 'Planning';
+  const sel = $('af_customer');
   if (sel) {
     if (!hadOptions) {
-      // Pertama kali: fetch dan isi dropdown
-      api('/api/crm/accounts')
-        .then(function(accounts) {
-          // Hapus semua kecuali placeholder
-          while (sel.options.length > 1) sel.remove(1);
-          accounts.forEach(function(a) {
-            const opt = document.createElement('option');
-            opt.value = a.company;
-            opt.textContent = a.company;
-            sel.appendChild(opt);
-          });
-          sel.value = '';
-        })
-        .catch(function() {});
-    } else {
-      sel.value = ''; // sudah ada options, cukup reset ke placeholder
-    }
+      api('/api/crm/accounts').then(function(accounts) {
+        while (sel.options.length > 1) sel.remove(1);
+        accounts.forEach(function(a) {
+          var opt = document.createElement('option');
+          opt.value = a.company; opt.textContent = a.company;
+          sel.appendChild(opt);
+        });
+        sel.value = '';
+      }).catch(function() {});
+    } else { sel.value = ''; }
   }
+  txt('activityModalTitle', 'Add Sales Activity');
   $('activityModal').classList.add('open');
+}
+
+function openEditActivity(id) {
+  const r = _activitiesData.find(function(x) { return x.id === id; });
+  if (!r) return;
+  // Reuse same modal — populate fields
+  const sel = $('af_customer');
+  // ensure dropdown populated first
+  const populate = function() {
+    $('af_activity_id').value     = r.id;
+    $('af_date').value            = fmtDate(r.activity_date);
+    $('af_person').value          = r.sales_person || '';
+    if (sel) sel.value            = r.customer_visited || '';
+    // if option not found, add it temporarily
+    if (sel && sel.value !== r.customer_visited && r.customer_visited) {
+      var opt = document.createElement('option');
+      opt.value = r.customer_visited; opt.textContent = r.customer_visited;
+      sel.appendChild(opt); sel.value = r.customer_visited;
+    }
+    $('af_calls').value           = r.calls_made || 0;
+    $('af_meetings').value        = r.meetings || 0;
+    $('af_quotations').value      = r.quotations_sent || 0;
+    $('af_opps').value            = r.new_opportunities || 0;
+    $('af_deals').value           = r.deals_closed || 0;
+    $('af_notes').value           = r.notes || '';
+    if ($('af_execution')) $('af_execution').value = r.execution || 'Planning';
+    txt('activityModalTitle', 'Edit Sales Activity');
+    $('activityModal').classList.add('open');
+  };
+  if (sel && sel.options.length <= 1) {
+    api('/api/crm/accounts').then(function(accounts) {
+      while (sel.options.length > 1) sel.remove(1);
+      accounts.forEach(function(a) {
+        var opt = document.createElement('option');
+        opt.value = a.company; opt.textContent = a.company; sel.appendChild(opt);
+      });
+      populate();
+    }).catch(populate);
+  } else { populate(); }
 }
 function closeActivityModal(){ $('activityModal').classList.remove('open'); }
 
 async function saveActivity() {
+  const id   = $('af_activity_id') ? $('af_activity_id').value : '';
   const body = {
     activity_date:     $('af_date').value,
     sales_person:      $('af_person').value,
@@ -878,15 +1055,29 @@ async function saveActivity() {
     new_opportunities: parseInt($('af_opps').value)       || 0,
     deals_closed:      parseInt($('af_deals').value)      || 0,
     notes:             $('af_notes').value,
+    execution:         $('af_execution') ? $('af_execution').value : 'Planning',
+    updated_by:        $('af_person').value, // editor = sales person yang dipilih
   };
-  if (!body.activity_date || !body.sales_person) { showToast('Date and Sales Person are required', 'error'); return; }
+  if (!body.activity_date || !body.sales_person) {
+    showToast('Date and Sales Person are required', 'error'); return;
+  }
   try {
-    const r = await fetch('/api/activities', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error('Save failed: ' + r.status);
+    let res;
+    if (id) {
+      res = await fetch('/api/activities/' + id, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+    } else {
+      res = await fetch('/api/activities', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+    }
+    if (!res.ok) throw new Error('Save failed: ' + res.status);
+    if ($('af_activity_id')) $('af_activity_id').value = '';
     $('activityForm').reset();
     closeActivityModal();
     await loadP5();
-    showToast('Activity logged');
+    showToast(id ? 'Activity updated' : 'Activity logged');
   } catch (e) { showToast(e.message, 'error'); }
 }
 
@@ -902,130 +1093,106 @@ async function deleteActivity(id) {
 // ═══════════════════════════════════════════════════════════════
 // PX — EQUIPMENT MRO
 // ═══════════════════════════════════════════════════════════════
-let _mroData = [];
 
+// ═══════════════════════════════════════════════════════════════
+// PX — SUPPLIER LIST
+// ═══════════════════════════════════════════════════════════════
 async function loadPX() {
   try {
-    const [mro, summary] = await Promise.all([api('/api/mro'), api('/api/mro/summary')]);
-    _mroData = mro || [];
-    txt('mc-mro-entries', summary.entries || 0);
-    txt('mc-mro-total',   (parseFloat(summary.total_demand_t) || 0).toFixed(2) + ' T');
-    renderMROTable(_mroData);
+    const [mfr, trading, stockists] = await Promise.all([
+      api('/api/market/manufacturers'),
+      api('/api/market/trading'),
+      api('/api/market/stockists'),
+    ]);
+
+    const global = mfr.global || [];
+    const china  = mfr.china  || [];
+    const fab    = stockists.filter(s => s.category === 'Fabricator');
+    const dist   = stockists.filter(s => s.category === 'Distributor');
+
+    txt('mc-sl-mills',    global.length + china.length);
+    txt('mc-sl-trading',  trading.length);
+    txt('mc-sl-dist',     dist.length);
+    txt('mc-sl-fab',      fab.length);
+
+    // ── Mill Tab ──────────────────────────────────────────────
+    htm('slMillBody',
+      global.map((m, i) =>
+        '<tr>'
+        + '<td>' + (i+1) + '</td>'
+        + '<td><b>' + m.brand + '</b></td>'
+        + '<td>' + m.mill_name + '</td>'
+        + '<td><span style="background:#E3F0FF;color:#1A5AA0;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">' + m.country + '</span></td>'
+        + '<td><span style="background:#E8F5E9;color:#1E8449;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">Global</span></td>'
+        + '</tr>'
+      ).join('') +
+      china.map((m, i) =>
+        '<tr>'
+        + '<td>' + (global.length + i + 1) + '</td>'
+        + '<td><b>' + m.brand + '</b></td>'
+        + '<td>' + m.mill_name + '</td>'
+        + '<td>' + (m.city_province||'—') + '</td>'
+        + '<td><span style="background:#FFF8E1;color:#B7770D;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">China</span></td>'
+        + '</tr>'
+      ).join('')
+    );
+
+    // ── Trading Office Tab ────────────────────────────────────
+    const maxVol = Math.max(...trading.map(t => +t.annual_volume_mt));
+    htm('slTradingBody',
+      trading.map((t, i) =>
+        '<tr>'
+        + '<td>' + (i+1) + '</td>'
+        + '<td><b>' + t.company_name + '</b></td>'
+        + '<td>' + (t.brand||'—') + '</td>'
+        + '<td class="num">' + fmtN(t.annual_volume_mt) + ' MT</td>'
+        + '<td>'
+        + '<div style="display:flex;align-items:center;gap:8px;">'
+        + '<div style="flex:1;background:var(--border);border-radius:4px;height:6px;overflow:hidden;min-width:60px;">'
+        + '<div style="background:' + (t.color_hex||'var(--primary)') + ';height:100%;width:' + (+t.annual_volume_mt/maxVol*100).toFixed(1) + '%;"></div>'
+        + '</div>'
+        + '<span style="font-size:11px;font-weight:700;color:var(--primary);">' + (+t.market_share_pct*100).toFixed(1) + '%</span>'
+        + '</div>'
+        + '</td>'
+        + '</tr>'
+      ).join('')
+    );
+
+    // ── Distributor / Fabricator Tab ──────────────────────────
+    const renderStockistRows = (rows) => rows.map((r, i) =>
+      '<tr>'
+      + '<td>' + (i+1) + '</td>'
+      + '<td><b>' + r.company_name + '</b></td>'
+      + '<td>' + (r.location||'—') + '</td>'
+      + '<td class="num">' + fmtN(r.annual_volume_mt) + ' MT</td>'
+      + '<td>' + (r.size_range||'—') + '</td>'
+      + '<td style="font-size:11px;color:var(--text-muted);">' + (r.remarks||'—') + '</td>'
+      + '<td>' + (r.api_status ? '<span class="' + (r.api_status==='API-P'?'apip':'apiu') + '">' + r.api_status + '</span>' : '—') + '</td>'
+      + '</tr>'
+    ).join('');
+
+    htm('slDistBody', renderStockistRows(dist) || '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">No data</td></tr>');
+    htm('slFabBody',  renderStockistRows(fab)  || '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">No data</td></tr>');
+
+    // Totals
+    txt('mc-sl-trading-vol', fmtN(trading.reduce((s,t)=>s+ +t.annual_volume_mt,0)) + ' MT');
+    txt('mc-sl-dist-vol',    fmtN(dist.reduce((s,r)=>s+ +r.annual_volume_mt,0)) + ' MT');
+    txt('mc-sl-fab-vol',     fmtN(fab.reduce((s,r)=>s+ +r.annual_volume_mt,0)) + ' MT');
+
   } catch (e) {
     console.error('PX error:', e);
-    htm('mroContent', renderError(e, 'Equipment MRO'));
+    htm('slMillBody', '<tr><td colspan="5">' + renderError(e, 'Supplier List') + '</td></tr>');
   }
 }
 
-function renderMROTable(data) {
-  if (!data.length) {
-    htm('mroContent',
-      '<div class="empty">'
-      + '<div class="eicon">⚙️</div>'
-      + '<div class="etitle">MRO Model — Awaiting Data Entry</div>'
-      + '<div class="edesc">Calculates annual wear part demand based on equipment type, quantity, and replacement cycles.</div>'
-      + '<div style="margin-top:16px;padding:12px;background:#E3F0FF;border-radius:8px;font-size:12px;color:var(--primary);max-width:500px;margin:16px auto 0;">'
-      + '💡 <b>Formula:</b> Annual Demand (T) = (Equipment Qty × Plate Weight × 12 / Cycle Months) / 1000'
-      + '</div>'
-      + '</div>'
-    );
-    return;
-  }
-  const total = data.reduce((s, r) => s + (parseFloat(r.est_annual_demand_t) || 0), 0);
-  htm('mroContent',
-    '<div class="tscroll"><table class="dt">'
-    + '<thead><tr><th>Customer</th><th>Site</th><th>Equipment Type</th>'
-    + '<th class="num">Qty</th><th>Wear Part</th>'
-    + '<th class="num">Cycle (Mo.)</th><th class="num">Weight (kg)</th>'
-    + '<th class="num">Est. Annual (T)</th><th>Notes</th><th></th></tr></thead>'
-    + '<tbody>' + data.map(r =>
-        '<tr>'
-        + '<td>' + (r.customer||'—') + '</td>'
-        + '<td>' + (r.site||'—') + '</td>'
-        + '<td>' + (r.equipment_type||'—') + '</td>'
-        + '<td class="num">' + r.equipment_qty + '</td>'
-        + '<td>' + (r.wear_part||'—') + '</td>'
-        + '<td class="num">' + r.replacement_cycle_months + '</td>'
-        + '<td class="num">' + fmtN(r.plate_weight_kg) + '</td>'
-        + '<td class="num mro-calc-field">' + (parseFloat(r.est_annual_demand_t)||0).toFixed(3) + '</td>'
-        + '<td style="font-size:12px;">' + (r.notes||'—') + '</td>'
-        + '<td style="white-space:nowrap;">'
-        + '<button class="btn btn-ghost btn-sm" onclick="openEditMRO(' + r.id + ')">✏️</button> '
-        + '<button class="btn btn-ghost btn-sm" onclick="deleteMRO(' + r.id + ')" style="color:var(--danger);">🗑</button>'
-        + '</td></tr>'
-      ).join('')
-    + '<tr style="background:var(--surface2);">'
-    + '<td colspan="7" style="font-weight:700;color:var(--text-secondary);">TOTAL EST. ANNUAL DEMAND</td>'
-    + '<td class="num mro-calc-field">' + total.toFixed(3) + ' T</td>'
-    + '<td colspan="2"></td>'
-    + '</tr>'
-    + '</tbody></table></div>'
-  );
-}
-
-function openAddMRO() {
-  $('mroForm').reset();
-  $('mroFormId').value = '';
-  txt('mroModalTitle', 'Add MRO Entry');
-  $('mroModal').classList.add('open');
-  updateMROPreview();
-}
-function closeMROModal() { $('mroModal').classList.remove('open'); }
-
-async function openEditMRO(id) {
-  const r = _mroData.find(x => x.id === id);
-  if (!r) return;
-  $('mroFormId').value    = r.id;
-  $('mf_customer').value  = r.customer || '';
-  $('mf_site').value      = r.site     || '';
-  $('mf_equipment_type').value = r.equipment_type || '';
-  $('mf_equipment_qty').value  = r.equipment_qty  || 0;
-  $('mf_wear_part').value      = r.wear_part || '';
-  $('mf_cycle').value          = r.replacement_cycle_months || 12;
-  $('mf_weight').value         = r.plate_weight_kg || 0;
-  $('mf_notes').value          = r.notes || '';
-  txt('mroModalTitle', 'Edit MRO Entry');
-  $('mroModal').classList.add('open');
-  updateMROPreview();
-}
-
-function updateMROPreview() {
-  const qty   = parseInt($('mf_equipment_qty').value)  || 0;
-  const wt    = parseFloat($('mf_weight').value)        || 0;
-  const cycle = parseFloat($('mf_cycle').value)         || 12;
-  const demand = cycle > 0 ? (qty * wt * 12 / cycle / 1000).toFixed(4) : '0.0000';
-  txt('mf_demand_preview', 'Est. Annual Demand: ' + demand + ' T');
-}
-
-async function saveMRO() {
-  const id   = $('mroFormId').value;
-  const body = {
-    customer:                 $('mf_customer').value,
-    site:                     $('mf_site').value,
-    equipment_type:           $('mf_equipment_type').value,
-    equipment_qty:            parseInt($('mf_equipment_qty').value) || 0,
-    wear_part:                $('mf_wear_part').value,
-    replacement_cycle_months: parseFloat($('mf_cycle').value)  || 12,
-    plate_weight_kg:          parseFloat($('mf_weight').value)  || 0,
-    notes:                    $('mf_notes').value,
-  };
-  try {
-    const url = id ? '/api/mro/' + id : '/api/mro';
-    const r   = await fetch(url, { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error('Save failed: ' + r.status);
-    closeMROModal();
-    await loadPX();
-    showToast(id ? 'MRO entry updated' : 'MRO entry added');
-  } catch (e) { showToast(e.message, 'error'); }
-}
-
-async function deleteMRO(id) {
-  if (!confirm('Delete this MRO entry?')) return;
-  try {
-    await fetch('/api/mro/' + id, { method: 'DELETE' });
-    await loadPX();
-    showToast('MRO entry deleted');
-  } catch (e) { showToast('Delete failed', 'error'); }
+// Tab switcher untuk Supplier List
+function showSlTab(tab) {
+  ['mill','trading','dist','fab'].forEach(function(t) {
+    const btn  = $('sl-tab-' + t);
+    const pane = $('sl-pane-' + t);
+    if (btn)  btn.classList.toggle('sl-tab-active', t === tab);
+    if (pane) pane.style.display = t === tab ? '' : 'none';
+  });
 }
 
 

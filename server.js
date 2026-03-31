@@ -204,7 +204,12 @@ app.get('/api/pipeline', async (req, res) => {
       where.push(`(LOWER(customer) LIKE $${i} OR LOWER(product) LIKE $${i} OR LOWER(location) LIKE $${i})`);
       vals.push(`%${q.toLowerCase()}%`);
     }
-    const sql = `SELECT * FROM pipeline_opportunities${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY opportunity_date`;
+    const sql = `
+      SELECT p.*, ca.action AS company_action
+      FROM pipeline_opportunities p
+      LEFT JOIN crm_accounts ca ON LOWER(TRIM(ca.company)) = LOWER(TRIM(p.customer))
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+      ORDER BY p.opportunity_date`;
     ok(res, (await pool.query(sql, vals)).rows);
   } catch (e) { fail(res, e); }
 });
@@ -219,11 +224,11 @@ app.post('/api/pipeline', async (req, res) => {
       `INSERT INTO pipeline_opportunities
          (opportunity_date,customer,location,product,volume_kg,source,
           buying_price_kg,selling_price_kg,transport,financing,
-          payment_term,stage,probability_pct,expected_close_date,sales_owner,notes,attachment)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+          payment_term,stage,probability_pct,expected_close_date,sales_owner,notes,attachment,action)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
       [d.opportunity_date,d.customer,d.location,d.product,d.volume_kg,d.source,
        d.buying_price_kg,d.selling_price_kg,d.transport||0,d.financing||0,
-       d.payment_term,d.stage||'Quotation',d.probability_pct||0.6,close,d.sales_owner,d.notes,d.attachment||null]
+       d.payment_term,d.stage||'Quotation',d.probability_pct||0.6,close,d.sales_owner,d.notes,d.attachment||null,d.action||null]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -240,11 +245,13 @@ app.put('/api/pipeline/:id', async (req, res) => {
          opportunity_date=$1,customer=$2,location=$3,product=$4,volume_kg=$5,source=$6,
          buying_price_kg=$7,selling_price_kg=$8,transport=$9,financing=$10,
          payment_term=$11,stage=$12,probability_pct=$13,expected_close_date=$14,
-         sales_owner=$15,notes=$16,attachment=$17
-       WHERE id=$18 RETURNING *`,
+         sales_owner=$15,notes=$16,attachment=$17,
+         action = CASE WHEN $18::text IS NOT NULL THEN $18::varchar(50) ELSE action END
+       WHERE id=$19 RETURNING *`,
       [d.opportunity_date,d.customer,d.location,d.product,d.volume_kg,d.source,
        d.buying_price_kg,d.selling_price_kg,d.transport||0,d.financing||0,
-       d.payment_term,d.stage,d.probability_pct,close,d.sales_owner,d.notes,d.attachment||null,req.params.id]
+       d.payment_term,d.stage,d.probability_pct,close,d.sales_owner,d.notes,d.attachment||null,
+       d.action !== undefined ? (d.action||null) : null, req.params.id]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -257,13 +264,27 @@ app.delete('/api/pipeline/:id', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// PATCH — inline update single field (action)
+app.patch('/api/pipeline/:id/action', async (req, res) => {
+  try {
+    const { action } = req.body;
+    const allowed = ['Follow Up 0-7 days','Follow Up 7-14 days','Follow Up 14-28 days','Follow Up >30 days', null, ''];
+    if (!allowed.includes(action)) { return res.status(400).json({ error: 'Invalid action value' }); }
+    const r = await pool.query(
+      'UPDATE pipeline_opportunities SET action=$1 WHERE id=$2 RETURNING id, action',
+      [action || null, req.params.id]
+    );
+    ok(res, r.rows[0]);
+  } catch (e) { fail(res, e); }
+});
+
 // ─── P4: CRM ──────────────────────────────────────────────────
 app.get('/api/crm/accounts', async (req, res) => {
   try {
     const accounts = (await pool.query('SELECT * FROM crm_accounts ORDER BY sort_order')).rows;
     const result = [];
     for (const a of accounts) {
-      const [contacts, sectors, steps, pipe] = await Promise.all([
+      const [contacts, sectors, steps, pipe, acts] = await Promise.all([
         pool.query('SELECT * FROM crm_contacts WHERE account_id=$1 ORDER BY sort_order', [a.id]),
         pool.query('SELECT * FROM crm_sub_sectors WHERE account_id=$1 ORDER BY sort_order', [a.id]),
         pool.query('SELECT * FROM crm_next_steps WHERE account_id=$1 ORDER BY sort_order', [a.id]),
@@ -271,10 +292,21 @@ app.get('/api/crm/accounts', async (req, res) => {
                        COUNT(*) FILTER(WHERE stage='Quotation') AS active_deals,
                        COUNT(*) FILTER(WHERE stage='Lost')      AS lost_deals,
                        COALESCE(ROUND(SUM(revenue) FILTER(WHERE stage='Quotation')),0) AS active_revenue,
-                       COALESCE(ROUND(SUM(margin)  FILTER(WHERE stage='Quotation')),0) AS active_margin
+                       COALESCE(ROUND(SUM(margin)  FILTER(WHERE stage='Quotation')),0) AS active_margin,
+                       (SELECT action FROM pipeline_opportunities
+                        WHERE customer=$1 AND action IS NOT NULL
+                        ORDER BY opportunity_date DESC LIMIT 1) AS latest_action,
+                       (SELECT opportunity_date FROM pipeline_opportunities
+                        WHERE customer=$1 AND action IS NOT NULL
+                        ORDER BY opportunity_date DESC LIMIT 1) AS latest_action_date
                     FROM pipeline_opportunities WHERE customer=$1`, [a.company]),
+        pool.query(`SELECT COALESCE(SUM(calls_made),0) AS total_calls,
+                       COALESCE(SUM(meetings),0) AS total_meetings,
+                       COALESCE(SUM(quotations_sent),0) AS total_quotations,
+                       MAX(activity_date) AS last_visit
+                    FROM sales_activities WHERE customer_visited=$1`, [a.company]),
       ]);
-      result.push({ ...a, contacts: contacts.rows, sub_sectors: sectors.rows, next_steps: steps.rows, pipeline: pipe.rows[0] });
+      result.push({ ...a, contacts: contacts.rows, sub_sectors: sectors.rows, next_steps: steps.rows, pipeline: pipe.rows[0], activity_stats: acts.rows[0] });
     }
     ok(res, result);
   } catch (e) { fail(res, e); }
@@ -298,11 +330,31 @@ app.post('/api/activities', async (req, res) => {
   try {
     const d = req.body;
     const r = await pool.query(
-      `INSERT INTO sales_activities (activity_date,sales_person,customer_visited,calls_made,meetings,quotations_sent,new_opportunities,deals_closed,notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      `INSERT INTO sales_activities (activity_date,sales_person,customer_visited,calls_made,meetings,quotations_sent,new_opportunities,deals_closed,notes,execution)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
       [d.activity_date,d.sales_person,d.customer_visited,d.calls_made||0,d.meetings||0,
-       d.quotations_sent||0,d.new_opportunities||0,d.deals_closed||0,d.notes]
+       d.quotations_sent||0,d.new_opportunities||0,d.deals_closed||0,d.notes,d.execution||'Planning']
     );
+    ok(res, r.rows[0]);
+  } catch (e) { fail(res, e); }
+});
+
+app.put('/api/activities/:id', async (req, res) => {
+  try {
+    const d = req.body;
+    const r = await pool.query(
+      `UPDATE sales_activities SET
+         activity_date=$1, sales_person=$2, customer_visited=$3,
+         calls_made=$4, meetings=$5, quotations_sent=$6,
+         new_opportunities=$7, deals_closed=$8, notes=$9,
+         execution=$10, updated_at=NOW(), updated_by=$11
+       WHERE id=$12 RETURNING *`,
+      [d.activity_date, d.sales_person, d.customer_visited,
+       d.calls_made||0, d.meetings||0, d.quotations_sent||0,
+       d.new_opportunities||0, d.deals_closed||0, d.notes,
+       d.execution||'Planning', d.updated_by||null, req.params.id]
+    );
+    if (!r.rows.length) return fail(res, new Error('Activity not found'));
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
 });
@@ -465,6 +517,20 @@ app.delete('/api/crm/accounts/:id', async (req, res) => {
   try {
     await pool.query('DELETE FROM crm_accounts WHERE id=$1', [req.params.id]);
     ok(res, { ok: true });
+  } catch (e) { fail(res, e); }
+});
+
+// PATCH — update action per company/account
+app.patch('/api/crm/accounts/:id/action', async (req, res) => {
+  try {
+    const { action } = req.body;
+    const allowed = ['Follow Up 0-7 days','Follow Up 7-14 days','Follow Up 14-28 days','Follow Up >30 days', null, ''];
+    if (!allowed.includes(action)) return res.status(400).json({ error: 'Invalid action value' });
+    const r = await pool.query(
+      'UPDATE crm_accounts SET action=$1 WHERE id=$2 RETURNING id, company, action',
+      [action || null, req.params.id]
+    );
+    ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
 });
 
