@@ -912,143 +912,232 @@ async function loadP4() {
 // ═══════════════════════════════════════════════════════════════
 // P5 — SALES ACTIVITY
 // ═══════════════════════════════════════════════════════════════
-let _activitiesData = [];
+let _activitiesData  = [];
+let _companyList     = []; // list of companies that have activities
 
 async function loadP5() {
   try {
     _activitiesData = await api('/api/activities');
-    renderActivitiesTable(_activitiesData);
+    renderCompanyCards(_activitiesData);
   } catch (e) {
     console.error('P5 error:', e);
     htm('activitiesContent', renderError(e, 'Sales Activity'));
   }
 }
 
-function renderActivitiesTable(data) {
-  if (!data.length) {
+function renderCompanyCards(data) {
+  // Update metric cards
+  var companies = [...new Set(data.map(function(r){ return r.customer_visited||''; }).filter(Boolean))];
+  var actual    = data.filter(function(r){ return r.execution === 'Actual'; }).length;
+  var planning  = data.filter(function(r){ return r.execution !== 'Actual'; }).length;
+  txt('mc-act-companies', companies.length);
+  txt('mc-act-total',    data.length);
+  txt('mc-act-actual',   actual);
+  txt('mc-act-planning', planning);
+
+  if (!data.length && !_companyList.length) {
     htm('activitiesContent',
-      '<div class="empty">'
-      + '<div class="eicon">📋</div>'
-      + '<div class="etitle">No Activity Records Yet</div>'
-      + '<div class="edesc">Click "+ Add Activity" to track your first sales activity.</div>'
+      '<div class="empty"><div class="eicon">🏢</div>'
+      + '<div class="etitle">No Companies Yet</div>'
+      + '<div class="edesc">Click "+ Add Company" to start tracking activities.</div>'
       + '</div>'
     );
     return;
   }
-  htm('activitiesContent',
-    '<div class="tscroll"><table class="dt">'
-    + '<thead><tr>'
-    + '<th>Date</th><th>Sales Person</th><th>Customer Visited</th>'
-    + '<th class="num">Calls</th><th class="num">Meetings</th>'
-    + '<th class="num">Quotations</th><th class="num">New Opps.</th>'
-    + '<th class="num">Deals Closed</th>'
-    + '<th>Execution</th>'
-    + '<th>Notes</th>'
-    + '<th>Audit</th>'
-    + '<th></th>'
-    + '</tr></thead>'
-    + '<tbody>' + data.map(function(r) {
-        var execBadge = r.execution === 'Actual'
-          ? '<span style="background:#E8F5E9;color:#1E8449;padding:2px 9px;border-radius:10px;font-size:10px;font-weight:700;">✅ Actual</span>'
-          : '<span style="background:#FFF8E1;color:#B7770D;padding:2px 9px;border-radius:10px;font-size:10px;font-weight:700;">📋 Planning</span>';
-        var auditHtml = r.updated_at
-          ? '<div style="font-size:10px;color:var(--text-muted);line-height:1.6;">'
-            + '<b>' + (r.updated_by || '—') + '</b><br>'
-            + fmtDate(r.updated_at)
-            + '</div>'
-          : '<div style="font-size:10px;color:var(--text-muted);">—</div>';
-        var personBadge = r.sales_person === 'Jordan' ? '<span class="oj">Jordan</span>'
-          : r.sales_person === 'Irma' ? '<span class="oi">Irma</span>'
-          : (r.sales_person||'');
-        return '<tr>'
-          + '<td style="white-space:nowrap;">' + fmtDate(r.activity_date) + '</td>'
-          + '<td>' + personBadge + '</td>'
-          + '<td>' + (r.customer_visited||'—') + '</td>'
-          + '<td class="num">' + r.calls_made + '</td>'
-          + '<td class="num">' + r.meetings + '</td>'
-          + '<td class="num">' + r.quotations_sent + '</td>'
-          + '<td class="num">' + r.new_opportunities + '</td>'
-          + '<td class="num">' + r.deals_closed + '</td>'
-          + '<td>' + execBadge + '</td>'
-          + '<td style="max-width:200px;font-size:12px;">' + (r.notes||'—') + '</td>'
-          + '<td style="min-width:110px;">' + auditHtml + '</td>'
-          + '<td style="white-space:nowrap;">'
-          + '<button class="btn btn-ghost btn-sm" onclick="openEditActivity(' + r.id + ')">✏️</button> '
-          + '<button class="btn btn-ghost btn-sm" onclick="deleteActivity(' + r.id + ')" style="color:var(--danger);">🗑</button>'
-          + '</td>'
-          + '</tr>';
-      }).join('') + '</tbody></table></div>'
-  );
+
+  // Group by company
+  var groups = {};
+  // Start with existing companies (even if 0 activities after filter)
+  _companyList.forEach(function(c) { if (!groups[c]) groups[c] = []; });
+  data.forEach(function(r) {
+    var key = r.customer_visited || '';
+    if (!key) return;
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(r);
+  });
+
+  // Sort: by most recent activity
+  var sortedKeys = Object.keys(groups).sort(function(a, b) {
+    var latA = groups[a].length ? groups[a][0].activity_date : '0';
+    var latB = groups[b].length ? groups[b][0].activity_date : '0';
+    return latA > latB ? -1 : 1;
+  });
+
+  var html = sortedKeys.map(function(company, ci) {
+    var rows    = groups[company];
+    var cardId  = 'act-group-' + ci;
+    var persons = [...new Set(rows.map(function(r){ return r.sales_person; }).filter(Boolean))];
+    var totalCalls = rows.reduce(function(s,r){ return s+(+r.calls_made||0); },0);
+    var totalMeet  = rows.reduce(function(s,r){ return s+(+r.meetings||0); },0);
+    var totalQuot  = rows.reduce(function(s,r){ return s+(+r.quotations_sent||0); },0);
+    var actActual  = rows.filter(function(r){ return r.execution==='Actual'; }).length;
+    var actPlan    = rows.filter(function(r){ return r.execution!=='Actual'; }).length;
+    var lastDate   = rows.length ? rows[0].activity_date : null;
+
+    var personBadges = persons.map(function(p) {
+      return p === 'Jordan' ? '<span class="oj">Jordan</span>' : '<span class="oi">' + p + '</span>';
+    }).join(' ');
+
+    // Activity rows table
+    var rowsHtml = rows.length ? rows.map(function(r) {
+      var execBadge = r.execution === 'Actual'
+        ? '<span style="background:#E8F5E9;color:#1E8449;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;">✅ Actual</span>'
+        : '<span style="background:#FFF8E1;color:#B7770D;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;">📋 Planning</span>';
+      var pb = r.sales_person === 'Jordan' ? '<span class="oj">Jordan</span>'
+             : r.sales_person === 'Irma'   ? '<span class="oi">Irma</span>'
+             : (r.sales_person||'—');
+      var auditHtml = r.updated_at
+        ? '<div style="font-size:10px;color:var(--text-muted);"><b>' + (r.updated_by||'—') + '</b><br>' + fmtDate(r.updated_at) + '</div>'
+          + '<button onclick="showActivityHistory(' + r.id + ')" style="margin-top:3px;background:none;border:1px solid var(--border);border-radius:5px;padding:1px 6px;font-size:10px;cursor:pointer;color:var(--primary);font-family:DM Sans,sans-serif;">📋 History</button>'
+        : '—';
+      return '<tr>'
+        + '<td style="white-space:nowrap;font-size:12px;">' + fmtDate(r.activity_date) + '</td>'
+        + '<td>' + pb + '</td>'
+        + '<td class="num">' + (r.calls_made||0) + '</td>'
+        + '<td class="num">' + (r.meetings||0) + '</td>'
+        + '<td class="num">' + (r.quotations_sent||0) + '</td>'
+        + '<td class="num">' + (r.new_opportunities||0) + '</td>'
+        + '<td class="num">' + (r.deals_closed||0) + '</td>'
+        + '<td>' + execBadge + '</td>'
+        + '<td style="font-size:12px;max-width:280px;">' + (r.notes||'—') + '</td>'
+        + '<td>' + auditHtml + '</td>'
+        + '<td style="white-space:nowrap;">'
+        + '<button class="btn btn-ghost btn-sm" onclick="openEditActivity(' + r.id + ')">✏️</button> '
+        + '<button class="btn btn-ghost btn-sm" onclick="deleteActivity(' + r.id + ')" style="color:var(--danger);">🗑</button>'
+        + '</td>'
+        + '</tr>';
+    }).join('')
+    : '<tr><td colspan="11" style="text-align:center;padding:24px;color:var(--text-muted);font-size:13px;">No activities yet — click <b>+ Add Activity</b> to start tracking.</td></tr>';
+
+    return '<div class="act-company-card">'
+      // ── Header ──
+      + '<div class="act-company-header" onclick="toggleActGroup(' + JSON.stringify(cardId) + ')">'
+      + '<span class="act-chevron" id="' + cardId + '-chev" style="font-size:11px;color:var(--text-muted);transition:transform 0.2s;transform:rotate(90deg);">▶</span>'
+      + '<div style="flex:1;min-width:0;">'
+      + '<div class="act-company-name">' + company + '</div>'
+      + '<div class="act-stats-row" style="margin-top:3px;">'
+      + '<span class="act-stat"><b>' + rows.length + '</b> ' + (rows.length===1?'activity':'activities') + '</span>'
+      + (totalCalls ? '<span class="act-stat">📞 <b>' + totalCalls + '</b></span>' : '')
+      + (totalMeet  ? '<span class="act-stat">🤝 <b>' + totalMeet  + '</b></span>' : '')
+      + (totalQuot  ? '<span class="act-stat">📄 <b>' + totalQuot  + '</b></span>' : '')
+      + (actActual  ? '<span class="act-stat" style="color:#1E8449;">✅ <b>' + actActual + '</b> actual</span>' : '')
+      + (actPlan    ? '<span class="act-stat" style="color:#B7770D;">📋 <b>' + actPlan   + '</b> planning</span>' : '')
+      + (lastDate   ? '<span class="act-stat">Last: <b>' + fmtDate(lastDate) + '</b></span>' : '')
+      + '</div>'
+      + '</div>'
+      + '<div style="display:flex;align-items:center;gap:8px;">'
+      + personBadges
+      + '<button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); openAddActivityForCompany(' + JSON.stringify(company) + ')" style="font-size:11px;padding:4px 10px;white-space:nowrap;">+ Add Activity</button>'
+      + '<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); removeCompany(' + JSON.stringify(company) + ')" style="color:var(--text-muted);font-size:11px;" title="Remove company from list">✕</button>'
+      + '</div>'
+      + '</div>'
+      // ── Body ──
+      + '<div class="act-body" id="' + cardId + '-body" data-open="true" style="display:block;">'
+      + '<div class="tscroll"><table class="dt">'
+      + '<thead><tr><th>Date</th><th>Person</th>'
+      + '<th class="num">Calls</th><th class="num">Meetings</th>'
+      + '<th class="num">Quotations</th><th class="num">New Opps.</th>'
+      + '<th class="num">Deals</th><th>Execution</th><th>Notes</th><th>Audit</th><th></th>'
+      + '</tr></thead>'
+      + '<tbody>' + rowsHtml + '</tbody>'
+      + '</table></div>'
+      + '</div>'
+      + '</div>';
+  }).join('');
+
+  htm('activitiesContent', html || '<div class="empty"><div class="eicon">🔍</div><div class="etitle">No results</div></div>');
 }
 
-function openAddActivity() {
-  const hadOptions = $('af_customer') && $('af_customer').options.length > 1;
-  $('activityForm').reset();
-  if ($('af_execution')) $('af_execution').value = 'Planning';
-  const sel = $('af_customer');
+// ── Company management ────────────────────────────────────────
+
+function openAddCompany() {
+  const sel = $('addCompanySelect');
   if (sel) {
-    if (!hadOptions) {
-      api('/api/crm/accounts').then(function(accounts) {
-        while (sel.options.length > 1) sel.remove(1);
-        accounts.forEach(function(a) {
-          var opt = document.createElement('option');
-          opt.value = a.company; opt.textContent = a.company;
-          sel.appendChild(opt);
-        });
-        sel.value = '';
-      }).catch(function() {});
-    } else { sel.value = ''; }
+    sel.innerHTML = '<option value="">— Select from CRM —</option>';
+    api('/api/crm/accounts').then(function(accounts) {
+      accounts.forEach(function(a) {
+        var opt = document.createElement('option');
+        opt.value = a.company; opt.textContent = a.company;
+        sel.appendChild(opt);
+      });
+    }).catch(function(){});
   }
-  txt('activityModalTitle', 'Add Sales Activity');
+  if ($('addCompanyManual')) $('addCompanyManual').value = '';
+  $('addCompanyModal').classList.add('open');
+}
+
+function closeAddCompany() { $('addCompanyModal').classList.remove('open'); }
+
+function confirmAddCompany() {
+  var sel     = $('addCompanySelect');
+  var manual  = $('addCompanyManual');
+  var company = (sel && sel.value) ? sel.value : (manual ? manual.value.trim() : '');
+  if (!company) { showToast('Please select or enter a company name', 'error'); return; }
+  if (_companyList.includes(company)) { showToast(company + ' already added', 'error'); return; }
+  _companyList.push(company);
+  closeAddCompany();
+  renderCompanyCards(_activitiesData);
+  showToast('Company added: ' + company);
+  // Auto scroll to new card
+  setTimeout(function() {
+    var cards = document.querySelectorAll('.act-company-name');
+    cards.forEach(function(el) {
+      if (el.textContent === company) el.closest('.act-company-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, 100);
+}
+
+function removeCompany(company) {
+  if (!confirm('Remove "' + company + '" from list? Activities will not be deleted.')) return;
+  _companyList = _companyList.filter(function(c){ return c !== company; });
+  renderCompanyCards(_activitiesData.filter(function(r){ return r.customer_visited !== company; }));
+}
+
+// ── Activity modal (per company) ─────────────────────────────
+
+function openAddActivityForCompany(company) {
+  $('activityForm').reset();
+  $('af_activity_id').value = '';
+  $('af_company').value     = company;
+  txt('af_company_label',   '🏢 ' + company);
+  if ($('af_execution')) $('af_execution').value = 'Planning';
+  txt('activityModalTitle', 'Add Activity');
   $('activityModal').classList.add('open');
 }
 
-function openEditActivity(id) {
-  const r = _activitiesData.find(function(x) { return x.id === id; });
-  if (!r) return;
-  // Reuse same modal — populate fields
-  const sel = $('af_customer');
-  // ensure dropdown populated first
-  const populate = function() {
-    $('af_activity_id').value     = r.id;
-    $('af_date').value            = fmtDate(r.activity_date);
-    $('af_person').value          = r.sales_person || '';
-    if (sel) sel.value            = r.customer_visited || '';
-    // if option not found, add it temporarily
-    if (sel && sel.value !== r.customer_visited && r.customer_visited) {
-      var opt = document.createElement('option');
-      opt.value = r.customer_visited; opt.textContent = r.customer_visited;
-      sel.appendChild(opt); sel.value = r.customer_visited;
-    }
-    $('af_calls').value           = r.calls_made || 0;
-    $('af_meetings').value        = r.meetings || 0;
-    $('af_quotations').value      = r.quotations_sent || 0;
-    $('af_opps').value            = r.new_opportunities || 0;
-    $('af_deals').value           = r.deals_closed || 0;
-    $('af_notes').value           = r.notes || '';
-    if ($('af_execution')) $('af_execution').value = r.execution || 'Planning';
-    txt('activityModalTitle', 'Edit Sales Activity');
-    $('activityModal').classList.add('open');
-  };
-  if (sel && sel.options.length <= 1) {
-    api('/api/crm/accounts').then(function(accounts) {
-      while (sel.options.length > 1) sel.remove(1);
-      accounts.forEach(function(a) {
-        var opt = document.createElement('option');
-        opt.value = a.company; opt.textContent = a.company; sel.appendChild(opt);
-      });
-      populate();
-    }).catch(populate);
-  } else { populate(); }
+// Keep old openAddActivity for backward compat
+function openAddActivity() {
+  openAddActivityForCompany('');
 }
-function closeActivityModal(){ $('activityModal').classList.remove('open'); }
+
+function openEditActivity(id) {
+  var r = _activitiesData.find(function(x){ return x.id === id; });
+  if (!r) return;
+  $('af_activity_id').value = r.id;
+  $('af_company').value     = r.customer_visited || '';
+  txt('af_company_label',   '🏢 ' + (r.customer_visited||'—'));
+  $('af_date').value        = fmtDate(r.activity_date);
+  $('af_person').value      = r.sales_person || '';
+  $('af_calls').value       = r.calls_made || 0;
+  $('af_meetings').value    = r.meetings || 0;
+  $('af_quotations').value  = r.quotations_sent || 0;
+  $('af_opps').value        = r.new_opportunities || 0;
+  $('af_deals').value       = r.deals_closed || 0;
+  $('af_notes').value       = r.notes || '';
+  if ($('af_execution')) $('af_execution').value = r.execution || 'Planning';
+  txt('activityModalTitle', 'Edit Activity');
+  $('activityModal').classList.add('open');
+}
+
+function closeActivityModal() { $('activityModal').classList.remove('open'); }
 
 async function saveActivity() {
-  const id   = $('af_activity_id') ? $('af_activity_id').value : '';
-  const body = {
+  var id      = $('af_activity_id').value;
+  var company = $('af_company').value;
+  var body = {
     activity_date:     $('af_date').value,
     sales_person:      $('af_person').value,
-    customer_visited:  $('af_customer').value,
+    customer_visited:  company,
     calls_made:        parseInt($('af_calls').value)      || 0,
     meetings:          parseInt($('af_meetings').value)   || 0,
     quotations_sent:   parseInt($('af_quotations').value) || 0,
@@ -1056,47 +1145,77 @@ async function saveActivity() {
     deals_closed:      parseInt($('af_deals').value)      || 0,
     notes:             $('af_notes').value,
     execution:         $('af_execution') ? $('af_execution').value : 'Planning',
-    updated_by:        $('af_person').value, // editor = sales person yang dipilih
+    updated_by:        $('af_person').value,
   };
   if (!body.activity_date || !body.sales_person) {
     showToast('Date and Sales Person are required', 'error'); return;
   }
   try {
-    let res;
-    if (id) {
-      res = await fetch('/api/activities/' + id, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-      });
-    } else {
-      res = await fetch('/api/activities', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
-      });
-    }
+    var url = id ? '/api/activities/' + id : '/api/activities';
+    var method = id ? 'PUT' : 'POST';
+    var res = await fetch(url, { method: method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
     if (!res.ok) throw new Error('Save failed: ' + res.status);
-    if ($('af_activity_id')) $('af_activity_id').value = '';
-    $('activityForm').reset();
+    // Add company to list if not there
+    if (company && !_companyList.includes(company)) _companyList.push(company);
     closeActivityModal();
     await loadP5();
-    showToast(id ? 'Activity updated' : 'Activity logged');
+    showToast(id ? 'Activity updated' : 'Activity added');
   } catch (e) { showToast(e.message, 'error'); }
 }
 
 async function deleteActivity(id) {
   if (!confirm('Delete this activity?')) return;
   try {
-    await fetch('/api/activities/' + id, { method: 'DELETE' });
+    var res = await fetch('/api/activities/' + id, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Delete failed');
     await loadP5();
     showToast('Activity deleted');
-  } catch (e) { showToast('Delete failed', 'error'); }
+  } catch (e) { showToast(e.message, 'error'); }
 }
 
-// ═══════════════════════════════════════════════════════════════
-// PX — EQUIPMENT MRO
-// ═══════════════════════════════════════════════════════════════
+function filterActivities() {
+  var q    = ($('activitySearch').value || '').toLowerCase();
+  var pers = $('actPersonFilter').value;
+  var exec = $('actExecFilter').value;
+  var filtered = _activitiesData.filter(function(r) {
+    var matchQ = !q || (r.customer_visited||'').toLowerCase().includes(q)
+                    || (r.sales_person||'').toLowerCase().includes(q)
+                    || (r.notes||'').toLowerCase().includes(q);
+    var matchP = !pers || r.sales_person === pers;
+    var matchE = !exec || r.execution === exec;
+    return matchQ && matchP && matchE;
+  });
+  renderCompanyCards(filtered);
+}
+
+function toggleActGroup(id) {
+  var body = document.getElementById(id + '-body');
+  var chev = document.getElementById(id + '-chev');
+  if (!body) return;
+  var isOpen = body.getAttribute('data-open') !== 'false';
+  var nowOpen = !isOpen;
+  body.setAttribute('data-open', String(nowOpen));
+  body.style.display = nowOpen ? 'block' : 'none';
+  if (chev) chev.style.transform = nowOpen ? 'rotate(90deg)' : 'rotate(0deg)';
+}
+
+function expandAllActivity(expand) {
+  document.querySelectorAll('.act-body').forEach(function(el) {
+    el.setAttribute('data-open', String(expand));
+    el.style.display = expand ? 'block' : 'none';
+  });
+  document.querySelectorAll('.act-chevron').forEach(function(el) {
+    el.style.transform = expand ? 'rotate(90deg)' : 'rotate(0deg)';
+  });
+}
+
 
 // ═══════════════════════════════════════════════════════════════
 // PX — SUPPLIER LIST
 // ═══════════════════════════════════════════════════════════════
+// Cache supplier data untuk edit
+let _slData = { global: [], china: [], trading: [], dist: [], fab: [] };
+
 async function loadPX() {
   try {
     const [mfr, trading, stockists] = await Promise.all([
@@ -1105,40 +1224,52 @@ async function loadPX() {
       api('/api/market/stockists'),
     ]);
 
-    const global = mfr.global || [];
-    const china  = mfr.china  || [];
-    const fab    = stockists.filter(s => s.category === 'Fabricator');
-    const dist   = stockists.filter(s => s.category === 'Distributor');
+    const glb  = mfr.global || [];
+    const chn  = mfr.china  || [];
+    const fab  = stockists.filter(s => s.category === 'Fabricator');
+    const dist = stockists.filter(s => s.category === 'Distributor');
 
-    txt('mc-sl-mills',    global.length + china.length);
+    // Cache
+    _slData = { global: glb, china: chn, trading: trading, dist: dist, fab: fab };
+
+    txt('mc-sl-mills',    glb.length + chn.length);
     txt('mc-sl-trading',  trading.length);
     txt('mc-sl-dist',     dist.length);
     txt('mc-sl-fab',      fab.length);
 
     // ── Mill Tab ──────────────────────────────────────────────
+    const maxVol = trading.length ? Math.max(...trading.map(t => +t.annual_volume_mt)) : 1;
+
     htm('slMillBody',
-      global.map((m, i) =>
+      glb.map((m, i) =>
         '<tr>'
         + '<td>' + (i+1) + '</td>'
         + '<td><b>' + m.brand + '</b></td>'
         + '<td>' + m.mill_name + '</td>'
         + '<td><span style="background:#E3F0FF;color:#1A5AA0;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">' + m.country + '</span></td>'
         + '<td><span style="background:#E8F5E9;color:#1E8449;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">Global</span></td>'
+        + '<td style="white-space:nowrap;">'
+        + '<button class="btn btn-ghost btn-sm" onclick=\"openEditSupplier(\'global\',' + m.id + ')">✏️</button> '
+        + '<button class="btn btn-ghost btn-sm" onclick=\"deleteSupplier(\'global\',' + m.id + ')" style="color:var(--danger);">🗑</button>'
+        + '</td>'
         + '</tr>'
       ).join('') +
-      china.map((m, i) =>
+      chn.map((m, i) =>
         '<tr>'
-        + '<td>' + (global.length + i + 1) + '</td>'
+        + '<td>' + (glb.length + i + 1) + '</td>'
         + '<td><b>' + m.brand + '</b></td>'
         + '<td>' + m.mill_name + '</td>'
         + '<td>' + (m.city_province||'—') + '</td>'
         + '<td><span style="background:#FFF8E1;color:#B7770D;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">China</span></td>'
+        + '<td style="white-space:nowrap;">'
+        + '<button class="btn btn-ghost btn-sm" onclick=\"openEditSupplier(\'china\',' + m.id + ')">✏️</button> '
+        + '<button class="btn btn-ghost btn-sm" onclick=\"deleteSupplier(\'china\',' + m.id + ')" style="color:var(--danger);">🗑</button>'
+        + '</td>'
         + '</tr>'
       ).join('')
     );
 
     // ── Trading Office Tab ────────────────────────────────────
-    const maxVol = Math.max(...trading.map(t => +t.annual_volume_mt));
     htm('slTradingBody',
       trading.map((t, i) =>
         '<tr>'
@@ -1154,39 +1285,184 @@ async function loadPX() {
         + '<span style="font-size:11px;font-weight:700;color:var(--primary);">' + (+t.market_share_pct*100).toFixed(1) + '%</span>'
         + '</div>'
         + '</td>'
+        + '<td style="white-space:nowrap;">'
+        + '<button class="btn btn-ghost btn-sm" onclick=\"openEditSupplier(\'trading\',' + t.id + ')">✏️</button> '
+        + '<button class="btn btn-ghost btn-sm" onclick=\"deleteSupplier(\'trading\',' + t.id + ')" style="color:var(--danger);">🗑</button>'
+        + '</td>'
         + '</tr>'
       ).join('')
     );
 
     // ── Distributor / Fabricator Tab ──────────────────────────
-    const renderStockistRows = (rows) => rows.map((r, i) =>
-      '<tr>'
-      + '<td>' + (i+1) + '</td>'
-      + '<td><b>' + r.company_name + '</b></td>'
-      + '<td>' + (r.location||'—') + '</td>'
-      + '<td class="num">' + fmtN(r.annual_volume_mt) + ' MT</td>'
-      + '<td>' + (r.size_range||'—') + '</td>'
-      + '<td style="font-size:11px;color:var(--text-muted);">' + (r.remarks||'—') + '</td>'
-      + '<td>' + (r.api_status ? '<span class="' + (r.api_status==='API-P'?'apip':'apiu') + '">' + r.api_status + '</span>' : '—') + '</td>'
-      + '</tr>'
-    ).join('');
+    const renderStockistRows = function(rows) {
+      return rows.map(function(r, i) {
+        return '<tr>'
+          + '<td>' + (i+1) + '</td>'
+          + '<td><b>' + r.company_name + '</b></td>'
+          + '<td>' + (r.location||'—') + '</td>'
+          + '<td class="num">' + fmtN(r.annual_volume_mt) + ' MT</td>'
+          + '<td>' + (r.size_range||'—') + '</td>'
+          + '<td style="font-size:11px;color:var(--text-muted);">' + (r.remarks||'—') + '</td>'
+          + '<td>' + (r.api_status ? '<span class="' + (r.api_status==='API-P'?'apip':'apiu') + '">' + r.api_status + '</span>' : '—') + '</td>'
+          + '<td style="white-space:nowrap;">'
+          + '<button class="btn btn-ghost btn-sm" onclick=\'openEditSupplier(\' + r.category.toLowerCase() + \',' + r.id + ')">✏️</button> '
+          + '<button class="btn btn-ghost btn-sm" onclick=\'deleteSupplier(\' + r.category.toLowerCase() + \',' + r.id + ')" style="color:var(--danger);">🗑</button>'
+          + '</td>'
+          + '</tr>';
+      }).join('');
+    };
 
-    htm('slDistBody', renderStockistRows(dist) || '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">No data</td></tr>');
-    htm('slFabBody',  renderStockistRows(fab)  || '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">No data</td></tr>');
+    htm('slDistBody', renderStockistRows(dist) || '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">No data</td></tr>');
+    htm('slFabBody',  renderStockistRows(fab)  || '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">No data</td></tr>');
 
-    // Totals
-    txt('mc-sl-trading-vol', fmtN(trading.reduce((s,t)=>s+ +t.annual_volume_mt,0)) + ' MT');
-    txt('mc-sl-dist-vol',    fmtN(dist.reduce((s,r)=>s+ +r.annual_volume_mt,0)) + ' MT');
-    txt('mc-sl-fab-vol',     fmtN(fab.reduce((s,r)=>s+ +r.annual_volume_mt,0)) + ' MT');
+    txt('mc-sl-trading-vol', fmtN(trading.reduce(function(s,t){return s+ +t.annual_volume_mt;},0)) + ' MT');
+    txt('mc-sl-dist-vol',    fmtN(dist.reduce(function(s,r){return s+ +r.annual_volume_mt;},0)) + ' MT');
+    txt('mc-sl-fab-vol',     fmtN(fab.reduce(function(s,r){return s+ +r.annual_volume_mt;},0)) + ' MT');
 
   } catch (e) {
     console.error('PX error:', e);
-    htm('slMillBody', '<tr><td colspan="5">' + renderError(e, 'Supplier List') + '</td></tr>');
+    htm('slMillBody', '<tr><td colspan="6">' + renderError(e, 'Supplier List') + '</td></tr>');
   }
 }
 
+// ── Supplier CRUD ─────────────────────────────────────────────
+
+function openAddSupplier(type) {
+  $('supplierForm').reset();
+  $('sl_id').value   = '';
+  $('sl_type').value = type || 'global';
+  if ($('sl_type_select')) $('sl_type_select').value = type || 'global';
+  showSupplierFields(type || 'global');
+  txt('supplierModalTitle', 'Add Supplier');
+  $('supplierModal').classList.add('open');
+}
+
+function openEditSupplier(type, id) {
+  var src = type === 'global' ? _slData.global
+          : type === 'china'  ? _slData.china
+          : type === 'trading'? _slData.trading
+          : type === 'distributor' ? _slData.dist
+          : _slData.fab;
+  var r = src.find(function(x){ return x.id === id; });
+  if (!r) return;
+
+  $('sl_id').value   = r.id;
+  $('sl_type').value = type;
+  if ($('sl_type_select')) $('sl_type_select').value = type;
+  showSupplierFields(type);
+
+  // Isi field sesuai type
+  if (type === 'global' || type === 'china') {
+    if ($('sl_brand'))         $('sl_brand').value         = r.brand || '';
+    if ($('sl_mill_name'))     $('sl_mill_name').value     = r.mill_name || '';
+    if ($('sl_country'))       $('sl_country').value       = r.country || '';
+    if ($('sl_city_province')) $('sl_city_province').value = r.city_province || '';
+  }
+  if (type === 'trading') {
+    if ($('sl_company_name'))    $('sl_company_name').value    = r.company_name || '';
+    if ($('sl_brand_t'))         $('sl_brand_t').value         = r.brand || '';
+    if ($('sl_volume'))          $('sl_volume').value          = r.annual_volume_mt || 0;
+    if ($('sl_market_share'))    $('sl_market_share').value    = +(r.market_share_pct||0)*100;
+    if ($('sl_color'))           $('sl_color').value           = r.color_hex || '#0B3D6B';
+  }
+  if (type === 'distributor' || type === 'fabricator') {
+    if ($('sl_company_s'))  $('sl_company_s').value  = r.company_name || '';
+    if ($('sl_location'))   $('sl_location').value   = r.location || '';
+    if ($('sl_volume_s'))   $('sl_volume_s').value   = r.annual_volume_mt || 0;
+    if ($('sl_size_range')) $('sl_size_range').value = r.size_range || '';
+    if ($('sl_remarks'))    $('sl_remarks').value    = r.remarks || '';
+    if ($('sl_api_status')) $('sl_api_status').value = r.api_status || '';
+    if ($('sl_category'))   $('sl_category').value   = r.category || 'Distributor';
+  }
+
+  txt('supplierModalTitle', 'Edit Supplier');
+  $('supplierModal').classList.add('open');
+}
+
+function closeSupplierModal() { $('supplierModal').classList.remove('open'); }
+
+function showSupplierFields(type) {
+  ['sl-fields-mill','sl-fields-trading','sl-fields-stockist'].forEach(function(id){
+    var el = $(id); if (el) el.style.display = 'none';
+  });
+  if (type === 'global' || type === 'china') { var el = $('sl-fields-mill'); if (el) el.style.display = ''; }
+  else if (type === 'trading')               { var el = $('sl-fields-trading'); if (el) el.style.display = ''; }
+  else                                        { var el = $('sl-fields-stockist'); if (el) el.style.display = ''; }
+
+  // Update category hidden field for stockist
+  if ($('sl_category')) {
+    $('sl_category').value = type === 'distributor' ? 'Distributor' : type === 'fabricator' ? 'Fabricator' : 'OEM';
+  }
+}
+
+async function saveSupplier() {
+  var id   = $('sl_id').value;
+  var type = $('sl_type').value;
+  var body = {}, url = '', method = id ? 'PUT' : 'POST';
+
+  if (type === 'global' || type === 'china') {
+    body = {
+      brand:         $('sl_brand') ? $('sl_brand').value : '',
+      mill_name:     $('sl_mill_name') ? $('sl_mill_name').value : '',
+      country:       $('sl_country') ? $('sl_country').value : '',
+      city_province: $('sl_city_province') ? $('sl_city_province').value : '',
+    };
+    if (!body.brand || !body.mill_name) { showToast('Brand dan Mill Name wajib diisi', 'error'); return; }
+    url = id ? '/api/market/manufacturers/' + type + '/' + id : '/api/market/manufacturers/' + type;
+  } else if (type === 'trading') {
+    body = {
+      company_name:    $('sl_company_name') ? $('sl_company_name').value : '',
+      brand:           $('sl_brand_t') ? $('sl_brand_t').value : '',
+      annual_volume_mt:parseFloat($('sl_volume') ? $('sl_volume').value : 0) || 0,
+      market_share_pct:parseFloat($('sl_market_share') ? $('sl_market_share').value : 0)/100 || 0,
+      color_hex:       $('sl_color') ? $('sl_color').value : '#0B3D6B',
+    };
+    if (!body.company_name) { showToast('Company Name wajib diisi', 'error'); return; }
+    url = id ? '/api/market/trading/' + id : '/api/market/trading';
+  } else {
+    body = {
+      category:        $('sl_category') ? $('sl_category').value : 'Distributor',
+      company_name:    $('sl_company_s') ? $('sl_company_s').value : '',
+      location:        $('sl_location') ? $('sl_location').value : '',
+      annual_volume_mt:parseFloat($('sl_volume_s') ? $('sl_volume_s').value : 0) || 0,
+      size_range:      $('sl_size_range') ? $('sl_size_range').value : '',
+      remarks:         $('sl_remarks') ? $('sl_remarks').value : '',
+      api_status:      $('sl_api_status') ? ($('sl_api_status').value || null) : null,
+    };
+    if (!body.company_name) { showToast('Company Name wajib diisi', 'error'); return; }
+    url = id ? '/api/market/stockists/' + id : '/api/market/stockists';
+  }
+
+  try {
+    var r = await fetch(url, { method: method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('Save failed: ' + r.status);
+    closeSupplierModal();
+    await loadPX();
+    // Refresh P1 juga karena stockist counts berubah
+    showToast(id ? 'Supplier updated' : 'Supplier added');
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+async function deleteSupplier(type, id) {
+  if (!confirm('Hapus supplier ini?')) return;
+  var url = type === 'global'  ? '/api/market/manufacturers/global/' + id
+          : type === 'china'   ? '/api/market/manufacturers/china/' + id
+          : type === 'trading' ? '/api/market/trading/' + id
+          : '/api/market/stockists/' + id;
+  try {
+    var r = await fetch(url, { method: 'DELETE' });
+    if (!r.ok) throw new Error('Delete failed: ' + r.status);
+    await loadPX();
+    showToast('Supplier deleted');
+  } catch (e) { showToast(e.message, 'error'); }
+}
+
+
 // Tab switcher untuk Supplier List
+var currentSlTab = 'global';
+
 function showSlTab(tab) {
+  currentSlTab = tab;
   ['mill','trading','dist','fab'].forEach(function(t) {
     const btn  = $('sl-tab-' + t);
     const pane = $('sl-pane-' + t);

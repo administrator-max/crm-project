@@ -326,6 +326,35 @@ app.get('/api/activities', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// Get distinct companies that have activities
+app.get('/api/activities/companies', async (req, res) => {
+  try {
+    const r = await pool.query(`
+      SELECT customer_visited AS company,
+             COUNT(*) AS total,
+             COUNT(*) FILTER(WHERE execution='Actual') AS actual_count,
+             MAX(activity_date) AS last_date,
+             array_agg(DISTINCT sales_person) FILTER(WHERE sales_person IS NOT NULL) AS persons
+      FROM sales_activities
+      WHERE customer_visited IS NOT NULL AND customer_visited != ''
+      GROUP BY customer_visited
+      ORDER BY last_date DESC NULLS LAST
+    `);
+    ok(res, r.rows);
+  } catch (e) { fail(res, e); }
+});
+
+// Get activities for a specific company
+app.get('/api/activities/by-company/:company', async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT * FROM sales_activities WHERE customer_visited=$1 ORDER BY activity_date DESC`,
+      [decodeURIComponent(req.params.company)]
+    );
+    ok(res, r.rows);
+  } catch (e) { fail(res, e); }
+});
+
 app.post('/api/activities', async (req, res) => {
   try {
     const d = req.body;
@@ -341,7 +370,15 @@ app.post('/api/activities', async (req, res) => {
 
 app.put('/api/activities/:id', async (req, res) => {
   try {
-    const d = req.body;
+    const d  = req.body;
+    const id = req.params.id;
+
+    // Ambil data lama untuk diff
+    const old = await pool.query('SELECT * FROM sales_activities WHERE id=$1', [id]);
+    if (!old.rows.length) return fail(res, new Error('Activity not found'));
+    const prev = old.rows[0];
+
+    // Update data
     const r = await pool.query(
       `UPDATE sales_activities SET
          activity_date=$1, sales_person=$2, customer_visited=$3,
@@ -352,10 +389,40 @@ app.put('/api/activities/:id', async (req, res) => {
       [d.activity_date, d.sales_person, d.customer_visited,
        d.calls_made||0, d.meetings||0, d.quotations_sent||0,
        d.new_opportunities||0, d.deals_closed||0, d.notes,
-       d.execution||'Planning', d.updated_by||null, req.params.id]
+       d.execution||'Planning', d.updated_by||null, id]
     );
-    if (!r.rows.length) return fail(res, new Error('Activity not found'));
+
+    // Hitung field changes (diff)
+    const fields = ['activity_date','sales_person','customer_visited','calls_made','meetings',
+                    'quotations_sent','new_opportunities','deals_closed','notes','execution'];
+    const changes = {};
+    fields.forEach(f => {
+      const oldVal = prev[f] !== null && prev[f] !== undefined ? String(prev[f]).substring(0,10) === prev[f]?.toISOString?.()?.substring(0,10) ? String(prev[f]).substring(0,10) : String(prev[f]) : null;
+      const newVal = d[f] !== undefined ? String(d[f] || '') : null;
+      if (String(prev[f]||'') !== String(d[f]||'')) changes[f] = { from: prev[f], to: d[f] };
+    });
+
+    // Simpan ke history
+    await pool.query(
+      `INSERT INTO activity_edit_history (activity_id, edited_by, field_changes, snapshot)
+       VALUES ($1,$2,$3,$4)`,
+      [id, d.updated_by||null, JSON.stringify(changes), JSON.stringify(r.rows[0])]
+    );
+
     ok(res, r.rows[0]);
+  } catch (e) { fail(res, e); }
+});
+
+app.get('/api/activities/:id/history', async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT id, edited_at, edited_by, field_changes
+       FROM activity_edit_history
+       WHERE activity_id=$1
+       ORDER BY edited_at DESC`,
+      [req.params.id]
+    );
+    ok(res, r.rows);
   } catch (e) { fail(res, e); }
 });
 

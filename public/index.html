@@ -317,11 +317,55 @@
 ═══════════════════════════════════ -->
 <div class="page" id="page-p5">
   <div class="ph">
-    <div><div class="pt">Sales Activity Log</div><div class="ps">Daily sales activities, visits, and performance tracking</div></div>
-    <button class="btn btn-primary" onclick="openAddActivity()">+ Add Activity</button>
+    <div><div class="pt">Sales Activity Log</div><div class="ps">Activity log per company — all interactions tracked by PT</div></div>
+    <button class="btn btn-primary" onclick="openAddCompany()">+ Add Company</button>
   </div>
-  <div class="card"><div class="cb" id="activitiesContent"><div class="loader-wrap"><div class="loader"></div></div></div></div>
+
+  <div class="mgrid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px;">
+    <div class="mc"><div class="micon">🏢</div><div class="mlbl">Companies</div><div class="mval" id="mc-act-companies">—</div><div class="msub">With activity records</div></div>
+    <div class="mc teal"><div class="micon">📋</div><div class="mlbl">Total Activities</div><div class="mval" id="mc-act-total">—</div><div class="msub">All records</div></div>
+    <div class="mc success"><div class="micon">✅</div><div class="mlbl">Actual</div><div class="mval" id="mc-act-actual">—</div><div class="msub">Completed</div></div>
+    <div class="mc accent"><div class="micon">📅</div><div class="mlbl">Planning</div><div class="mval" id="mc-act-planning">—</div><div class="msub">Upcoming</div></div>
+  </div>
+
+  <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center;">
+    <div class="sw" style="flex:1;"><span class="si">🔍</span><input type="text" class="sbox" id="activitySearch" placeholder="Search company or notes…" oninput="filterActivities()"></div>
+    <select class="fsel" id="actPersonFilter" onchange="filterActivities()">
+      <option value="">All Persons</option>
+      <option value="Jordan">Jordan</option>
+      <option value="Irma">Irma</option>
+    </select>
+    <select class="fsel" id="actExecFilter" onchange="filterActivities()">
+      <option value="">All Execution</option>
+      <option value="Planning">Planning</option>
+      <option value="Actual">Actual</option>
+    </select>
+    <button class="btn btn-ghost btn-sm" onclick="expandAllActivity(true)">Expand All</button>
+    <button class="btn btn-ghost btn-sm" onclick="expandAllActivity(false)">Collapse All</button>
+  </div>
+
+  <div id="activitiesContent"><div class="loader-wrap"><div class="loader"></div></div></div>
 </div><!-- end page-p5 -->
+
+<!-- Add Company Modal -->
+<div class="modal-overlay" id="addCompanyModal">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-title"><span>Add Company</span><button class="modal-close" onclick="closeAddCompany()">✕</button></div>
+    <div style="margin-bottom:14px;">
+      <label class="form-label">Select from CRM Accounts</label>
+      <select class="form-select" id="addCompanySelect"><option value="">— Loading… —</option></select>
+    </div>
+    <div style="margin-bottom:14px;text-align:center;color:var(--text-muted);font-size:12px;">— or type manually —</div>
+    <div>
+      <label class="form-label">Company Name</label>
+      <input type="text" class="form-input" id="addCompanyManual" placeholder="e.g. PT. Sigma Rekayasa">
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-ghost" onclick="closeAddCompany()">Cancel</button>
+      <button class="btn btn-primary" onclick="confirmAddCompany()">Add Company</button>
+    </div>
+  </div>
+</div>
 
 <!-- ═══════════════════════════════════
      PX — EQUIPMENT MRO
@@ -329,6 +373,9 @@
 <div class="page" id="page-px">
   <div class="ph">
     <div><div class="pt">Supplier List</div><div class="ps">Mill, Trading Office &amp; Distributor / Fabricator network</div></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-primary" onclick="openAddSupplier(currentSlTab||'global')">+ Add Supplier</button>
+    </div>
   </div>
 
   <div class="mgrid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px;">
@@ -348,7 +395,7 @@
   <div id="sl-pane-mill" class="card">
     <div class="ch"><div class="ct"><div class="ci">🏭</div>Mill — Global &amp; China Manufacturers</div></div>
     <div class="cb np"><div class="tscroll"><table class="dt">
-      <thead><tr><th>#</th><th>Brand</th><th>Mill Name</th><th>Country / Province</th><th>Type</th></tr></thead>
+      <thead><tr><th>#</th><th>Brand</th><th>Mill Name</th><th>Country / Province</th><th>Type</th><th></th></tr></thead>
       <tbody id="slMillBody"><tr><td colspan="5"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
     </table></div></div>
   </div>
@@ -356,7 +403,7 @@
   <div id="sl-pane-trading" class="card" style="display:none;">
     <div class="ch"><div class="ct"><div class="ci">🚢</div>Trading Office — Market Share by Volume</div></div>
     <div class="cb np"><div class="tscroll"><table class="dt">
-      <thead><tr><th>#</th><th>Company</th><th>Brand</th><th class="num">Volume (MT)</th><th>Market Share</th></tr></thead>
+      <thead><tr><th>#</th><th>Company</th><th>Brand</th><th class="num">Volume (MT)</th><th>Market Share</th><th></th></tr></thead>
       <tbody id="slTradingBody"><tr><td colspan="5"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
     </table></div></div>
   </div>
@@ -441,18 +488,17 @@
 
 <!-- Activity Modal -->
 <div class="modal-overlay" id="activityModal">
-  <div class="modal">
-    <div class="modal-title"><span id="activityModalTitle">Log Sales Activity</span><button class="modal-close" onclick="closeActivityModal()">✕</button></div>
+  <div class="modal" style="max-width:560px;">
+    <div class="modal-title"><span id="activityModalTitle">Add Activity</span><button class="modal-close" onclick="closeActivityModal()">✕</button></div>
     <form id="activityForm" onsubmit="event.preventDefault(); saveActivity();">
       <input type="hidden" id="af_activity_id">
+      <input type="hidden" id="af_company">
+      <div style="background:var(--surface2);padding:8px 12px;border-radius:8px;margin-bottom:14px;font-size:13px;font-weight:600;" id="af_company_label">—</div>
       <div class="form-grid">
         <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="af_date" required></div>
         <div class="form-group"><label class="form-label">Sales Person *</label>
-          <select class="form-select" id="af_person" required><option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option></select>
-        </div>
-        <div class="form-group full"><label class="form-label">Customer Visited (Account)</label>
-          <select class="form-select" id="af_customer">
-            <option value="">— Select Account —</option>
+          <select class="form-select" id="af_person" required>
+            <option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option>
           </select>
         </div>
         <div class="form-group"><label class="form-label">Execution</label>
@@ -466,7 +512,7 @@
         <div class="form-group"><label class="form-label">Quotations Sent</label><input type="number" class="form-input" id="af_quotations" value="0" min="0"></div>
         <div class="form-group"><label class="form-label">New Opportunities</label><input type="number" class="form-input" id="af_opps" value="0" min="0"></div>
         <div class="form-group"><label class="form-label">Deals Closed</label><input type="number" class="form-input" id="af_deals" value="0" min="0"></div>
-        <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="af_notes" rows="2"></textarea></div>
+        <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="af_notes" rows="3"></textarea></div>
       </div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" onclick="closeActivityModal()">Cancel</button>
@@ -545,6 +591,93 @@
         <button type="submit" class="btn btn-primary" id="inquirySaveBtn">Save Inquiry</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- Supplier Modal -->
+<div class="modal-overlay" id="supplierModal">
+  <div class="modal" style="max-width:540px;">
+    <div class="modal-title">
+      <span id="supplierModalTitle">Add Supplier</span>
+      <button class="modal-close" onclick="closeSupplierModal()">✕</button>
+    </div>
+    <form id="supplierForm" onsubmit="event.preventDefault(); saveSupplier();">
+      <input type="hidden" id="sl_id">
+      <input type="hidden" id="sl_type">
+      <input type="hidden" id="sl_category">
+
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label">Supplier Type</label>
+        <select class="form-select" id="sl_type_select" onchange="$('sl_type').value=this.value; showSupplierFields(this.value);">
+          <option value="global">🌐 Mill — Global</option>
+          <option value="china">🇨🇳 Mill — China</option>
+          <option value="trading">🚢 Trading Office</option>
+          <option value="distributor">🏪 Distributor</option>
+          <option value="fabricator">🔧 Fabricator</option>
+        </select>
+      </div>
+
+      <!-- Mill fields (Global & China) -->
+      <div id="sl-fields-mill">
+        <div class="form-grid">
+          <div class="form-group"><label class="form-label">Brand *</label><input type="text" class="form-input" id="sl_brand" placeholder="e.g. NM, HARDOX"></div>
+          <div class="form-group"><label class="form-label">Country</label><input type="text" class="form-input" id="sl_country" placeholder="e.g. Sweden"></div>
+          <div class="form-group full"><label class="form-label">Mill Name *</label><input type="text" class="form-input" id="sl_mill_name" placeholder="e.g. SSAB AB"></div>
+          <div class="form-group full"><label class="form-label">City / Province (China)</label><input type="text" class="form-input" id="sl_city_province" placeholder="e.g. Wuhan, Hubei"></div>
+        </div>
+      </div>
+
+      <!-- Trading Office fields -->
+      <div id="sl-fields-trading" style="display:none;">
+        <div class="form-grid">
+          <div class="form-group full"><label class="form-label">Company Name *</label><input type="text" class="form-input" id="sl_company_name"></div>
+          <div class="form-group"><label class="form-label">Brand</label><input type="text" class="form-input" id="sl_brand_t"></div>
+          <div class="form-group"><label class="form-label">Annual Volume (MT)</label><input type="number" class="form-input" id="sl_volume" value="0" min="0" step="0.001"></div>
+          <div class="form-group"><label class="form-label">Market Share (%)</label><input type="number" class="form-input" id="sl_market_share" value="0" min="0" max="100" step="0.01"></div>
+          <div class="form-group"><label class="form-label">Color</label><input type="color" class="form-input" id="sl_color" value="#0B3D6B" style="height:38px;padding:4px;"></div>
+        </div>
+      </div>
+
+      <!-- Stockist (Distributor/Fabricator) fields -->
+      <div id="sl-fields-stockist" style="display:none;">
+        <div class="form-grid">
+          <div class="form-group full"><label class="form-label">Company Name *</label><input type="text" class="form-input" id="sl_company_s"></div>
+          <div class="form-group"><label class="form-label">Location</label><input type="text" class="form-input" id="sl_location" placeholder="e.g. Jakarta"></div>
+          <div class="form-group"><label class="form-label">Annual Volume (MT)</label><input type="number" class="form-input" id="sl_volume_s" value="0" min="0"></div>
+          <div class="form-group"><label class="form-label">Size Range</label><input type="text" class="form-input" id="sl_size_range" placeholder="e.g. 6mm - 40mm"></div>
+          <div class="form-group"><label class="form-label">API Status</label>
+            <select class="form-select" id="sl_api_status">
+              <option value="">— None —</option>
+              <option value="API-P">API-P</option>
+              <option value="API-U">API-U</option>
+            </select>
+          </div>
+          <div class="form-group full"><label class="form-label">Remarks</label><input type="text" class="form-input" id="sl_remarks"></div>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeSupplierModal()">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Supplier</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+
+<!-- Activity History Modal -->
+<div class="modal-overlay" id="historyModal">
+  <div class="modal" style="max-width:680px;">
+    <div class="modal-title">
+      <span id="historyHeader">Edit History</span>
+      <button class="modal-close" onclick="closeHistoryModal()">✕</button>
+    </div>
+    <div id="historyBody" style="max-height:65vh;overflow-y:auto;padding-right:4px;">
+      <div class="loader-wrap"><div class="loader"></div></div>
+    </div>
+    <div style="margin-top:16px;text-align:right;">
+      <button class="btn btn-ghost" onclick="closeHistoryModal()">Close</button>
+    </div>
   </div>
 </div>
 
