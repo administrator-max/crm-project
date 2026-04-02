@@ -1011,7 +1011,7 @@ function renderCompanyCards(data) {
 
     return '<div class="act-company-card">'
       // ── Header ──
-      + '<div class="act-company-header" onclick="toggleActGroup(' + JSON.stringify(cardId) + ')">'
+      + '<div class="act-company-header" data-gid="' + cardId + '" onclick="toggleActGroup(this.dataset.gid)">'
       + '<span class="act-chevron" id="' + cardId + '-chev" style="font-size:11px;color:var(--text-muted);transition:transform 0.2s;transform:rotate(90deg);">▶</span>'
       + '<div style="flex:1;min-width:0;">'
       + '<div class="act-company-name">' + company + '</div>'
@@ -1027,8 +1027,8 @@ function renderCompanyCards(data) {
       + '</div>'
       + '<div style="display:flex;align-items:center;gap:8px;">'
       + personBadges
-      + '<button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); openAddActivityForCompany(' + JSON.stringify(company) + ')" style="font-size:11px;padding:4px 10px;white-space:nowrap;">+ Add Activity</button>'
-      + '<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation(); removeCompany(' + JSON.stringify(company) + ')" style="color:var(--text-muted);font-size:11px;" title="Remove company from list">✕</button>'
+      + '<button class="btn btn-primary btn-sm" data-company="' + company.replace(/"/g, '&quot;') + '" onclick="event.stopPropagation(); openAddActivityForCompany(this.dataset.company)" style="font-size:11px;padding:4px 10px;white-space:nowrap;">+ Add Activity</button>'
+      + '<button class="btn btn-ghost btn-sm" data-company="' + company.replace(/"/g, '&quot;') + '" onclick="event.stopPropagation(); removeCompany(this.dataset.company)" style="color:var(--text-muted);font-size:11px;" title="Remove company from list">✕</button>'
       + '</div>'
       + '</div>'
       // ── Body ──
@@ -1097,10 +1097,14 @@ function removeCompany(company) {
 
 function openAddActivityForCompany(company) {
   $('activityForm').reset();
-  $('af_activity_id').value = '';
-  $('af_company').value     = company;
-  txt('af_company_label',   '🏢 ' + company);
-  if ($('af_execution')) $('af_execution').value = 'Planning';
+  // Set after reset (reset clears hidden inputs in some browsers)
+  setTimeout(function() {
+    $('af_activity_id').value = '';
+    $('af_company').value     = company;
+    var lbl = $('af_company_label');
+    if (lbl) lbl.textContent  = '🏢 ' + company;
+    if ($('af_execution')) $('af_execution').value = 'Planning';
+  }, 0);
   txt('activityModalTitle', 'Add Activity');
   $('activityModal').classList.add('open');
 }
@@ -1161,6 +1165,67 @@ async function saveActivity() {
     await loadP5();
     showToast(id ? 'Activity updated' : 'Activity added');
   } catch (e) { showToast(e.message, 'error'); }
+}
+
+async function showActivityHistory(id) {
+  var row   = _activitiesData.find(function(r) { return r.id === id; });
+  var modal = $('historyModal');
+  var body  = $('historyBody');
+  if (!modal || !body) return;
+
+  var headerEl = $('historyHeader');
+  if (headerEl && row) {
+    headerEl.textContent = 'Edit History — ' + (row.customer_visited||'Activity') + ' (' + fmtDate(row.activity_date) + ')';
+  }
+  body.innerHTML = '<div class="loader-wrap"><div class="loader"></div></div>';
+  modal.classList.add('open');
+
+  try {
+    var history = await api('/api/activities/' + id + '/history');
+    if (!history.length) {
+      body.innerHTML = '<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px;">No edit history for this activity yet.</div>';
+      return;
+    }
+    var FIELD_LABELS = {
+      activity_date:'Date', sales_person:'Sales Person', customer_visited:'Customer',
+      calls_made:'Calls', meetings:'Meetings', quotations_sent:'Quotations',
+      new_opportunities:'New Opps', deals_closed:'Deals Closed', notes:'Notes', execution:'Execution'
+    };
+    body.innerHTML = history.map(function(h, i) {
+      var changes = h.field_changes || {};
+      var entries = Object.entries(changes);
+      var changesHtml = entries.length
+        ? entries.map(function(e) {
+            var label = FIELD_LABELS[e[0]] || e[0];
+            var from  = e[1].from != null ? String(e[1].from) : '—';
+            var to    = e[1].to   != null ? String(e[1].to)   : '—';
+            return '<div style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px solid var(--border);font-size:12px;">'
+              + '<span style="min-width:110px;color:var(--text-muted);font-weight:600;">' + label + '</span>'
+              + '<span style="flex:1;text-decoration:line-through;color:var(--danger);opacity:0.7;">' + from + '</span>'
+              + '<span style="color:var(--text-muted);">→</span>'
+              + '<span style="flex:1;color:var(--success);font-weight:600;">' + to + '</span>'
+              + '</div>';
+          }).join('')
+        : '<div style="font-size:12px;color:var(--text-muted);padding:5px 0;">No field changes recorded.</div>';
+      return '<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:10px;">'
+        + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">'
+        + '<div style="display:flex;align-items:center;gap:8px;">'
+        + '<span style="background:var(--primary);color:white;width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">' + (history.length - i) + '</span>'
+        + '<span style="font-weight:600;font-size:13px;">' + (h.edited_by||'Unknown') + '</span>'
+        + '</div>'
+        + '<span style="font-size:11px;color:var(--text-muted);">' + (h.edited_at ? new Date(h.edited_at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'}) : '—') + '</span>'
+        + '</div>'
+        + changesHtml
+        + '</div>';
+    }).join('');
+  } catch (e) {
+    body.innerHTML = '<div style="padding:20px;color:var(--danger);">❌ ' + e.message + '</div>';
+  }
+}
+
+function closeHistoryModal() {
+  var modal = $('historyModal');
+  if (modal) modal.classList.remove('open');
 }
 
 async function deleteActivity(id) {
