@@ -349,17 +349,72 @@
 
 <!-- Add Company Modal -->
 <div class="modal-overlay" id="addCompanyModal">
-  <div class="modal" style="max-width:420px;">
+  <div class="modal" style="max-width:460px;">
     <div class="modal-title"><span>Add Company</span><button class="modal-close" onclick="closeAddCompany()">✕</button></div>
-    <div style="margin-bottom:14px;">
-      <label class="form-label">Select from CRM Accounts</label>
-      <select class="form-select" id="addCompanySelect"><option value="">— Loading… —</option></select>
+
+    <!-- Tab: existing vs new -->
+    <div style="display:flex;gap:0;margin-bottom:16px;border:1px solid var(--border);border-radius:8px;overflow:hidden;">
+      <button id="acTab-existing" onclick="switchAcTab('existing')"
+        style="flex:1;padding:9px;font-size:12px;font-weight:600;border:none;cursor:pointer;background:var(--primary);color:white;font-family:DM Sans,sans-serif;">
+        Select Existing
+      </button>
+      <button id="acTab-new" onclick="switchAcTab('new')"
+        style="flex:1;padding:9px;font-size:12px;font-weight:600;border:none;cursor:pointer;background:var(--surface2);color:var(--text-muted);font-family:DM Sans,sans-serif;">
+        Add New Company
+      </button>
     </div>
-    <div style="margin-bottom:14px;text-align:center;color:var(--text-muted);font-size:12px;">— or type manually —</div>
-    <div>
-      <label class="form-label">Company Name</label>
-      <input type="text" class="form-input" id="addCompanyManual" placeholder="e.g. PT. Sigma Rekayasa">
+
+    <!-- Pane: select existing -->
+    <div id="acPane-existing">
+      <label class="form-label">Choose from Customer List or Supplier List</label>
+      <select class="form-select" id="addCompanySelect" style="margin-bottom:0;">
+        <option value="">— Loading… —</option>
+      </select>
     </div>
+
+    <!-- Pane: add new -->
+    <div id="acPane-new" style="display:none;">
+      <div class="form-grid">
+        <div class="form-group full">
+          <label class="form-label">Company Name *</label>
+          <input type="text" class="form-input" id="addCompanyManual" placeholder="e.g. PT. Sigma Rekayasa Engineering">
+        </div>
+        <div class="form-group full">
+          <label class="form-label">Save As</label>
+          <div style="display:flex;gap:8px;">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;padding:8px 14px;border:1px solid var(--border);border-radius:8px;flex:1;transition:border-color 0.15s;" id="acSaveTo-crm">
+              <input type="radio" name="acSaveTo" value="crm" checked onchange="updateAcSaveTo()"> 🤝 New Customer
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;padding:8px 14px;border:1px solid var(--border);border-radius:8px;flex:1;transition:border-color 0.15s;" id="acSaveTo-supplier">
+              <input type="radio" name="acSaveTo" value="supplier" onchange="updateAcSaveTo()"> 🏭 New Supplier
+            </label>
+          </div>
+          <div style="margin-top:8px;font-size:11px;color:var(--text-muted);" id="acSaveToHint">
+            Will be added to Customer List — complete details there later.
+          </div>
+        </div>
+        <!-- CRM: owner field -->
+        <div class="form-group full" id="acCrmFields">
+          <label class="form-label">Owner</label>
+          <select class="form-select" id="acOwner">
+            <option value="Jordan">Jordan</option>
+            <option value="Irma">Irma</option>
+          </select>
+        </div>
+        <!-- Supplier: type field -->
+        <div class="form-group full" id="acSupplierFields" style="display:none;">
+          <label class="form-label">Supplier Type</label>
+          <select class="form-select" id="acSupplierType">
+            <option value="global">🌐 Mill — Global</option>
+            <option value="china">🇨🇳 Mill — China</option>
+            <option value="trading">🚢 Trading Office</option>
+            <option value="Distributor">🏪 Distributor</option>
+            <option value="Fabricator">🔧 Fabricator</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
     <div class="form-actions">
       <button class="btn btn-ghost" onclick="closeAddCompany()">Cancel</button>
       <button class="btn btn-primary" onclick="confirmAddCompany()">Add Company</button>

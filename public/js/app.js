@@ -1051,41 +1051,157 @@ function renderCompanyCards(data) {
 // ── Company management ────────────────────────────────────────
 
 function openAddCompany() {
-  const sel = $('addCompanySelect');
-  if (sel) {
-    sel.innerHTML = '<option value="">— Select from CRM —</option>';
-    api('/api/crm/accounts').then(function(accounts) {
-      accounts.forEach(function(a) {
-        var opt = document.createElement('option');
-        opt.value = a.company; opt.textContent = a.company;
-        sel.appendChild(opt);
-      });
-    }).catch(function(){});
-  }
+  // Reset modal state
+  switchAcTab('existing');
   if ($('addCompanyManual')) $('addCompanyManual').value = '';
+
+  // Populate dropdown: CRM accounts + stockists (dist/fab)
+  var sel = $('addCompanySelect');
+  if (sel) {
+    sel.innerHTML = '<option value="">— Select a company —</option>';
+    Promise.all([
+      api('/api/crm/accounts').catch(function(){ return []; }),
+      api('/api/market/stockists').catch(function(){ return []; }),
+    ]).then(function(results) {
+      var crm       = results[0];
+      var stockists = results[1];
+      // CRM group
+      if (crm.length) {
+        var grp = document.createElement('optgroup');
+        grp.label = '🤝 Customer List (CRM)';
+        crm.forEach(function(a) {
+          if (_companyList.includes(a.company)) return;
+          var opt = document.createElement('option');
+          opt.value = a.company; opt.textContent = a.company;
+          grp.appendChild(opt);
+        });
+        if (grp.children.length) sel.appendChild(grp);
+      }
+      // Supplier group
+      var suppCompanies = stockists.filter(function(s) {
+        return !_companyList.includes(s.company_name);
+      });
+      if (suppCompanies.length) {
+        var grp2 = document.createElement('optgroup');
+        grp2.label = '🏭 Supplier List';
+        suppCompanies.forEach(function(s) {
+          var opt = document.createElement('option');
+          opt.value = s.company_name; opt.textContent = s.company_name + ' (' + s.category + ')';
+          grp2.appendChild(opt);
+        });
+        if (grp2.children.length) sel.appendChild(grp2);
+      }
+    });
+  }
   $('addCompanyModal').classList.add('open');
 }
 
 function closeAddCompany() { $('addCompanyModal').classList.remove('open'); }
 
-function confirmAddCompany() {
-  var sel     = $('addCompanySelect');
-  var manual  = $('addCompanyManual');
-  var company = (sel && sel.value) ? sel.value : (manual ? manual.value.trim() : '');
-  if (!company) { showToast('Please select or enter a company name', 'error'); return; }
-  if (_companyList.includes(company)) { showToast(company + ' already added', 'error'); return; }
-  _companyList.push(company);
-  closeAddCompany();
-  renderCompanyCards(_activitiesData);
-  showToast('Company added: ' + company);
-  // Auto scroll to new card
-  setTimeout(function() {
-    var cards = document.querySelectorAll('.act-company-name');
-    cards.forEach(function(el) {
-      if (el.textContent === company) el.closest('.act-company-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
-  }, 100);
+function switchAcTab(tab) {
+  var isExisting = tab === 'existing';
+  var btnE = $('acTab-existing'), btnN = $('acTab-new');
+  var paneE = $('acPane-existing'), paneN = $('acPane-new');
+  if (btnE)  { btnE.style.background = isExisting ? 'var(--primary)' : 'var(--surface2)'; btnE.style.color = isExisting ? 'white' : 'var(--text-muted)'; }
+  if (btnN)  { btnN.style.background = isExisting ? 'var(--surface2)' : 'var(--primary)'; btnN.style.color = isExisting ? 'var(--text-muted)' : 'white'; }
+  if (paneE) paneE.style.display = isExisting ? '' : 'none';
+  if (paneN) paneN.style.display = isExisting ? 'none' : '';
 }
+
+function updateAcSaveTo() {
+  var radios = document.querySelectorAll('input[name="acSaveTo"]');
+  var val = '';
+  radios.forEach(function(r) { if (r.checked) val = r.value; });
+
+  var crmFields  = $('acCrmFields');
+  var suppFields = $('acSupplierFields');
+  var hint       = $('acSaveToHint');
+  var lCrm       = $('acSaveTo-crm');
+  var lSupp      = $('acSaveTo-supplier');
+
+  if (crmFields)  crmFields.style.display  = val === 'crm'      ? '' : 'none';
+  if (suppFields) suppFields.style.display = val === 'supplier' ? '' : 'none';
+  if (hint) hint.textContent = val === 'crm'
+    ? 'Will be added to Customer List — complete details there later.'
+    : 'Will be added to Supplier List — complete details there later.';
+  if (lCrm)  lCrm.style.borderColor  = val === 'crm'      ? 'var(--primary)' : 'var(--border)';
+  if (lSupp) lSupp.style.borderColor = val === 'supplier' ? 'var(--primary)' : 'var(--border)';
+}
+
+async function confirmAddCompany() {
+  var paneE   = $('acPane-existing');
+  var isExist = paneE && paneE.style.display !== 'none';
+  var company = '';
+
+  if (isExist) {
+    var sel = $('addCompanySelect');
+    company = sel ? sel.value : '';
+    if (!company) { showToast('Please select a company', 'error'); return; }
+    if (_companyList.includes(company)) { showToast(company + ' already added', 'error'); return; }
+    _companyList.push(company);
+    closeAddCompany();
+    renderCompanyCards(_activitiesData);
+    showToast('Company added: ' + company);
+  } else {
+    company = $('addCompanyManual') ? $('addCompanyManual').value.trim() : '';
+    if (!company) { showToast('Please enter a company name', 'error'); return; }
+    if (_companyList.includes(company)) { showToast(company + ' already added', 'error'); return; }
+
+    var radios = document.querySelectorAll('input[name="acSaveTo"]');
+    var saveTo = 'crm';
+    radios.forEach(function(r) { if (r.checked) saveTo = r.value; });
+
+    if (saveTo === 'crm') {
+      try {
+        var owner = $('acOwner') ? $('acOwner').value : 'Jordan';
+        var res = await fetch('/api/crm/accounts', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ company: company, owner: owner, status: 'Prospect', idea: '', synthesis: '', contacts: [] })
+        });
+        if (!res.ok) throw new Error('CRM save failed');
+        _crmCache = await api('/api/crm/accounts').catch(function(){ return _crmCache; });
+        showToast('Added to Customer List ✅');
+      } catch(e) { showToast('Could not save to CRM: ' + e.message, 'error'); return; }
+    } else if (saveTo === 'supplier') {
+      try {
+        var stype = $('acSupplierType') ? $('acSupplierType').value : 'Distributor';
+        var url, payload;
+        if (stype === 'global') {
+          url     = '/api/market/manufacturers/global';
+          payload = { brand: company, mill_name: company, country: '' };
+        } else if (stype === 'china') {
+          url     = '/api/market/manufacturers/china';
+          payload = { brand: company, mill_name: company, city_province: '' };
+        } else if (stype === 'trading') {
+          url     = '/api/market/trading';
+          payload = { company_name: company, brand: '', annual_volume_mt: 0, market_share_pct: 0, color_hex: '#0B3D6B' };
+        } else {
+          // Distributor or Fabricator
+          url     = '/api/market/stockists';
+          payload = { company_name: company, category: stype, location: '', annual_volume_mt: 0 };
+        }
+        var res = await fetch(url, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('Supplier save failed');
+        showToast('Added to Supplier List ✅');
+      } catch(e) { showToast('Could not save to Supplier List: ' + e.message, 'error'); return; }
+    }
+
+    _companyList.push(company);
+    closeAddCompany();
+    renderCompanyCards(_activitiesData);
+  }
+
+  setTimeout(function() {
+    document.querySelectorAll('.act-company-name').forEach(function(el) {
+      if (el.textContent.trim() === company.trim())
+        el.closest('.act-company-card').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, 150);
+}
+
 
 function removeCompany(company) {
   if (!confirm('Remove "' + company + '" from list? Activities will not be deleted.')) return;
