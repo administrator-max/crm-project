@@ -1430,8 +1430,8 @@ async function loadPX() {
         + '<td><span style="background:#E3F0FF;color:#1A5AA0;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">' + m.country + '</span></td>'
         + '<td><span style="background:#E8F5E9;color:#1E8449;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">Global</span></td>'
         + '<td style="white-space:nowrap;">'
-        + '<button class="btn btn-ghost btn-sm" onclick=\"openEditSupplier(\'global\',' + m.id + ')">✏️</button> '
-        + '<button class="btn btn-ghost btn-sm" onclick=\"deleteSupplier(\'global\',' + m.id + ')" style="color:var(--danger);">🗑</button>'
+        + '<button class="btn btn-ghost btn-sm" data-id="' + m.id + '" onclick="openEditSupplier(\'global\', +this.dataset.id)">✏️</button> '
+        + '<button class="btn btn-ghost btn-sm" data-id="' + m.id + '" onclick="deleteSupplier(\'global\', +this.dataset.id)" style="color:var(--danger);">🗑</button>'
         + '</td>'
         + '</tr>'
       ).join('') +
@@ -1443,8 +1443,8 @@ async function loadPX() {
         + '<td>' + (m.city_province||'—') + '</td>'
         + '<td><span style="background:#FFF8E1;color:#B7770D;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">China</span></td>'
         + '<td style="white-space:nowrap;">'
-        + '<button class="btn btn-ghost btn-sm" onclick=\"openEditSupplier(\'china\',' + m.id + ')">✏️</button> '
-        + '<button class="btn btn-ghost btn-sm" onclick=\"deleteSupplier(\'china\',' + m.id + ')" style="color:var(--danger);">🗑</button>'
+        + '<button class="btn btn-ghost btn-sm" data-id="' + m.id + '" onclick="openEditSupplier(\'china\', +this.dataset.id)">✏️</button> '
+        + '<button class="btn btn-ghost btn-sm" data-id="' + m.id + '" onclick="deleteSupplier(\'china\', +this.dataset.id)" style="color:var(--danger);">🗑</button>'
         + '</td>'
         + '</tr>'
       ).join('')
@@ -1467,8 +1467,8 @@ async function loadPX() {
         + '</div>'
         + '</td>'
         + '<td style="white-space:nowrap;">'
-        + '<button class="btn btn-ghost btn-sm" onclick=\"openEditSupplier(\'trading\',' + t.id + ')">✏️</button> '
-        + '<button class="btn btn-ghost btn-sm" onclick=\"deleteSupplier(\'trading\',' + t.id + ')" style="color:var(--danger);">🗑</button>'
+        + '<button class="btn btn-ghost btn-sm" data-id="' + t.id + '" onclick="openEditSupplier(\'trading\', +this.dataset.id)">✏️</button> '
+        + '<button class="btn btn-ghost btn-sm" data-id="' + t.id + '" onclick="deleteSupplier(\'trading\', +this.dataset.id)" style="color:var(--danger);">🗑</button>'
         + '</td>'
         + '</tr>'
       ).join('')
@@ -1486,8 +1486,8 @@ async function loadPX() {
           + '<td style="font-size:11px;color:var(--text-muted);">' + (r.remarks||'—') + '</td>'
           + '<td>' + (r.api_status ? '<span class="' + (r.api_status==='API-P'?'apip':'apiu') + '">' + r.api_status + '</span>' : '—') + '</td>'
           + '<td style="white-space:nowrap;">'
-          + '<button class="btn btn-ghost btn-sm" onclick=\'openEditSupplier(\' + r.category.toLowerCase() + \',' + r.id + ')">✏️</button> '
-          + '<button class="btn btn-ghost btn-sm" onclick=\'deleteSupplier(\' + r.category.toLowerCase() + \',' + r.id + ')" style="color:var(--danger);">🗑</button>'
+          + '<button class="btn btn-ghost btn-sm" data-type="' + r.category.toLowerCase() + '" data-id="' + r.id + '" onclick="openEditSupplier(this.dataset.type, +this.dataset.id)">✏️</button> '
+          + '<button class="btn btn-ghost btn-sm" data-type="' + r.category.toLowerCase() + '" data-id="' + r.id + '" onclick="deleteSupplier(this.dataset.type, +this.dataset.id)" style="color:var(--danger);">🗑</button>'
           + '</td>'
           + '</tr>';
       }).join('');
@@ -1510,43 +1510,45 @@ async function loadPX() {
 
 function openAddSupplier(type) {
   $('supplierForm').reset();
+  var t = type || currentSlTab || 'global';
   $('sl_id').value   = '';
-  $('sl_type').value = type || 'global';
-  if ($('sl_type_select')) $('sl_type_select').value = type || 'global';
-  showSupplierFields(type || 'global');
+  $('sl_type').value = t;
+  if ($('sl_type_select')) {
+    $('sl_type_select').value    = t;
+    $('sl_type_select').disabled = false;
+  }
+  showSupplierFields(t);
   txt('supplierModalTitle', 'Add Supplier');
   $('supplierModal').classList.add('open');
 }
 
 function openEditSupplier(type, id) {
-  var src = type === 'global' ? _slData.global
-          : type === 'china'  ? _slData.china
-          : type === 'trading'? _slData.trading
+  id = +id;
+  var src = type === 'global'      ? _slData.global
+          : type === 'china'       ? _slData.china
+          : type === 'trading'     ? _slData.trading
           : type === 'distributor' ? _slData.dist
           : _slData.fab;
-  var r = src.find(function(x){ return x.id === id; });
-  if (!r) return;
+  var r = src.find(function(x){ return +x.id === id; });
+  if (!r) { showToast('Data not found — please refresh the page', 'error'); return; }
 
   $('sl_id').value   = r.id;
   $('sl_type').value = type;
   if ($('sl_type_select')) $('sl_type_select').value = type;
   showSupplierFields(type);
 
-  // Isi field sesuai type
   if (type === 'global' || type === 'china') {
     if ($('sl_brand'))         $('sl_brand').value         = r.brand || '';
     if ($('sl_mill_name'))     $('sl_mill_name').value     = r.mill_name || '';
     if ($('sl_country'))       $('sl_country').value       = r.country || '';
     if ($('sl_city_province')) $('sl_city_province').value = r.city_province || '';
-  }
-  if (type === 'trading') {
-    if ($('sl_company_name'))    $('sl_company_name').value    = r.company_name || '';
-    if ($('sl_brand_t'))         $('sl_brand_t').value         = r.brand || '';
-    if ($('sl_volume'))          $('sl_volume').value          = r.annual_volume_mt || 0;
-    if ($('sl_market_share'))    $('sl_market_share').value    = +(r.market_share_pct||0)*100;
-    if ($('sl_color'))           $('sl_color').value           = r.color_hex || '#0B3D6B';
-  }
-  if (type === 'distributor' || type === 'fabricator') {
+  } else if (type === 'trading') {
+    if ($('sl_company_name'))  $('sl_company_name').value  = r.company_name || '';
+    if ($('sl_brand_t'))       $('sl_brand_t').value       = r.brand || '';
+    if ($('sl_volume'))        $('sl_volume').value        = r.annual_volume_mt || 0;
+    if ($('sl_market_share'))  $('sl_market_share').value  = +(r.market_share_pct||0)*100;
+    if ($('sl_color'))         $('sl_color').value         = r.color_hex || '#0B3D6B';
+  } else {
     if ($('sl_company_s'))  $('sl_company_s').value  = r.company_name || '';
     if ($('sl_location'))   $('sl_location').value   = r.location || '';
     if ($('sl_volume_s'))   $('sl_volume_s').value   = r.annual_volume_mt || 0;
