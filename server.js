@@ -121,24 +121,34 @@ app.get('/api/export/activities', requireAuth, async (req, res) => {
                  FROM sales_activities${where.length?' WHERE '+where.join(' AND '):''} ORDER BY activity_date DESC`;
     const rows = (await pool.query(sql, vals)).rows;
 
-    const header = ['Date','Sales Person','Customer Visited','Calls Made','Meetings','Quotations Sent','New Opportunities','Deals Closed','Notes','Execution'];
-    const escape = v => {
-      if (v === null || v === undefined) return '';
-      const s = String(v);
-      return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g,'""') + '"' : s;
-    };
-    const csv = [header.join(',')]
-      .concat(rows.map(r => [r.activity_date,r.sales_person,r.customer_visited,r.calls_made,r.meetings,r.quotations_sent,r.new_opportunities,r.deals_closed,r.notes,r.execution].map(escape).join(',')))
-      .join('\n');
+    const headers = [
+      { label: 'Date',              style: 'date'   },
+      { label: 'Sales Person',      style: 'text'   },
+      { label: 'Customer Visited',  style: 'text'   },
+      { label: 'Calls Made',        style: 'number' },
+      { label: 'Meetings',          style: 'number' },
+      { label: 'Quotations Sent',   style: 'number' },
+      { label: 'New Opportunities', style: 'number' },
+      { label: 'Deals Closed',      style: 'number' },
+      { label: 'Notes',             style: 'text'   },
+      { label: 'Execution',         style: 'text'   },
+    ];
+    const colWidths = [13, 14, 32, 12, 12, 17, 19, 14, 50, 12];
+    const data = rows.map(r => [
+      r.activity_date, r.sales_person, r.customer_visited,
+      r.calls_made, r.meetings, r.quotations_sent,
+      r.new_opportunities, r.deals_closed, r.notes, r.execution
+    ]);
 
+    const buf = makeExcel([{ name: 'Sales Activity', headers, rows: data, colWidths }]);
     await auditLog(pool, req.user, 'EXPORT_ACTIVITIES', { from, to, person, rows: rows.length });
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="sales_activities.csv"');
-    res.send(csv);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="sales_activities.xlsx"');
+    res.send(buf);
   } catch(e) { fail(res, e); }
 });
 
-// Export CRM Customer List as CSV
+// Export CRM Customer List as Excel
 app.get('/api/export/customers', requireAuth, async (req, res) => {
   try {
     const rows = (await pool.query(
@@ -161,22 +171,215 @@ app.get('/api/export/customers', requireAuth, async (req, res) => {
        ORDER BY a.sort_order`
     )).rows;
 
-    const header = ['No','Company','Subsector','Status','Owner','Next Step','Synthesis','Contact Name','Contact Phone','Contact Email','Contact Role','Total Deals','Active Deals','Active Revenue','Active Margin','Total Calls','Total Meetings','Total Quotations','Last Visit'];
-    const escape = v => {
-      if (v === null || v === undefined) return '';
-      const s = String(v);
-      return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g,'""') + '"' : s;
-    };
-    const csv = [header.join(',')]
-      .concat(rows.map(r => [r.sort_order,r.company,r.subsector,r.status,r.owner,r.nextstep,r.synthesis,r.contact_name,r.contact_phone,r.contact_email,r.contact_role,r.total_deals,r.active_deals,r.active_revenue,r.active_margin,r.total_calls,r.total_meetings,r.total_quotations,r.last_visit].map(escape).join(',')))
-      .join('\n');
+    const headers = [
+      { label: 'No',               style: 'number' },
+      { label: 'Company',          style: 'text'   },
+      { label: 'Subsector',        style: 'text'   },
+      { label: 'Status',           style: 'text'   },
+      { label: 'Owner',            style: 'text'   },
+      { label: 'Next Step',        style: 'text'   },
+      { label: 'Synthesis',        style: 'text'   },
+      { label: 'Contact Name',     style: 'text'   },
+      { label: 'Contact Phone',    style: 'text'   },
+      { label: 'Contact Email',    style: 'text'   },
+      { label: 'Contact Role',     style: 'text'   },
+      { label: 'Total Deals',      style: 'number' },
+      { label: 'Active Deals',     style: 'number' },
+      { label: 'Active Revenue',   style: 'number' },
+      { label: 'Active Margin',    style: 'number' },
+      { label: 'Total Calls',      style: 'number' },
+      { label: 'Total Meetings',   style: 'number' },
+      { label: 'Total Quotations', style: 'number' },
+      { label: 'Last Visit',       style: 'date'   },
+    ];
+    const colWidths = [6,32,20,22,12,35,40,20,16,28,16,12,13,16,14,12,15,17,13];
+    const data = rows.map(r => [
+      r.sort_order, r.company, r.subsector, r.status, r.owner, r.nextstep, r.synthesis,
+      r.contact_name, r.contact_phone, r.contact_email, r.contact_role,
+      r.total_deals, r.active_deals, r.active_revenue, r.active_margin,
+      r.total_calls, r.total_meetings, r.total_quotations, r.last_visit
+    ]);
 
+    const buf = makeExcel([{ name: 'Customer List', headers, rows: data, colWidths }]);
     await auditLog(pool, req.user, 'EXPORT_CUSTOMERS', { rows: rows.length });
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename="customer_list.csv"');
-    res.send(csv);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="customer_list.xlsx"');
+    res.send(buf);
   } catch(e) { fail(res, e); }
 });
+
+
+// ─── EXCEL EXPORT HELPER ──────────────────────────────────────
+function makeExcel(sheets) {
+  // sheets = [{ name, headers, rows, colWidths }]
+  // headers = [{ label, style }]  style: 'header'|'number'|'date'|'text'
+  const esc = v => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="3">
+    <font><sz val="10"/><name val="Calibri"/></font>
+    <font><sz val="10"/><b/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>
+    <font><sz val="10"/><b/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="4">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0B3D6B"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF4F6FA"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border><left style="thin"><color rgb="FFDDE3ED"/></left><right style="thin"><color rgb="FFDDE3ED"/></right><top style="thin"><color rgb="FFDDE3ED"/></top><bottom style="thin"><color rgb="FFDDE3ED"/></bottom><diagonal/></border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="6">
+    <xf numFmtId="0"  fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0"  fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0"  fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"><alignment vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="3"  fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="14" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyNumberFormat="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0"  fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"><alignment horizontal="center" vertical="center"/></xf>
+  </cellXfs>
+</styleSheet>`;
+
+  const sheetXmls = sheets.map((sheet, si) => {
+    const colDefs = (sheet.colWidths||[]).map((w,i) => `<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('');
+    const headerRow = '<row r="1" ht="22" customHeight="1">'
+      + sheet.headers.map((h, ci) => {
+          const col = String.fromCharCode(65+ci);
+          return `<c r="${col}1" s="1" t="inlineStr"><is><t>${esc(h.label)}</t></is></c>`;
+        }).join('')
+      + '</row>';
+
+    const dataRows = sheet.rows.map((row, ri) => {
+      const rn = ri + 2;
+      const cells = sheet.headers.map((h, ci) => {
+        const col = String.fromCharCode(65+ci);
+        const val = row[ci];
+        const ref = `${col}${rn}`;
+        if (h.style === 'number') {
+          const num = parseFloat(val);
+          return isNaN(num)
+            ? `<c r="${ref}" s="2" t="inlineStr"><is><t></t></is></c>`
+            : `<c r="${ref}" s="3"><v>${num}</v></c>`;
+        }
+        if (h.style === 'date' && val) {
+          // Excel serial date from ISO string
+          const d = new Date(val);
+          if (!isNaN(d)) {
+            const serial = Math.floor((d - new Date(1899,11,30)) / 86400000);
+            return `<c r="${ref}" s="4"><v>${serial}</v></c>`;
+          }
+        }
+        return `<c r="${ref}" s="2" t="inlineStr"><is><t>${esc(val??'')}</t></is></c>`;
+      }).join('');
+      return `<row r="${rn}">${cells}</row>`;
+    });
+
+    const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetViews><sheetView workbookViewId="0" showGridLines="1"><selection activeCell="A1"/></sheetView></sheetViews>
+  <sheetFormatPr defaultRowHeight="16"/>
+  <cols>${colDefs}</cols>
+  <sheetData>${headerRow}${dataRows.join('')}</sheetData>
+  <autoFilter ref="A1:${String.fromCharCode(64+sheet.headers.length)}1"/>
+</worksheet>`;
+    return { name: sheet.name, xml };
+  });
+
+  const wbXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>${sheetXmls.map((s,i)=>`<sheet name="${esc(s.name)}" sheetId="${i+1}" r:id="rId${i+2}"/>`).join('')}</sheets>
+</workbook>`;
+
+  const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  ${sheetXmls.map((s,i)=>`<Relationship Id="rId${i+2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('\n  ')}
+</Relationships>`;
+
+  const pkgRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml"  ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml"   ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  ${sheetXmls.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('\n  ')}
+</Types>`;
+
+  // Build ZIP in-memory using JSZip-like manual method
+  // We use the built-in zlib + Buffer approach via archiver-style manual zip
+  const zlib = require('zlib');
+  function deflateRaw(str) {
+    return zlib.deflateRawSync(Buffer.from(str, 'utf8'), { level: 6 });
+  }
+  function crc32(buf) {
+    const table = (() => { const t=[]; for(let i=0;i<256;i++){let c=i;for(let j=0;j<8;j++)c=c&1?(0xEDB88320^(c>>>1)):(c>>>1);t.push(c);} return t; })();
+    let crc = 0xFFFFFFFF;
+    for (const b of buf) crc = table[(crc^b)&0xFF]^(crc>>>8);
+    return (crc^0xFFFFFFFF)>>>0;
+  }
+  function u16le(n){ const b=Buffer.alloc(2); b.writeUInt16LE(n); return b; }
+  function u32le(n){ const b=Buffer.alloc(4); b.writeUInt32LE(n>>>0); return b; }
+
+  const files = [
+    { name: '[Content_Types].xml',       data: contentTypes },
+    { name: '_rels/.rels',               data: pkgRels },
+    { name: 'xl/workbook.xml',           data: wbXml },
+    { name: 'xl/styles.xml',             data: styles },
+    { name: 'xl/_rels/workbook.xml.rels',data: relsXml },
+    ...sheetXmls.map((s,i) => ({ name: `xl/worksheets/sheet${i+1}.xml`, data: s.xml }))
+  ];
+
+  const locals = [];
+  const parts  = [];
+
+  for (const f of files) {
+    const raw  = Buffer.from(f.data, 'utf8');
+    const comp = deflateRaw(f.data);
+    const crc  = crc32(raw);
+    const nameB= Buffer.from(f.name, 'utf8');
+    const offset = parts.reduce((s,p)=>s+p.length, 0);
+
+    const local = Buffer.concat([
+      Buffer.from([0x50,0x4B,0x03,0x04]),
+      u16le(20), u16le(0), u16le(8),
+      u16le(0), u16le(0),
+      u32le(crc), u32le(comp.length), u32le(raw.length),
+      u16le(nameB.length), u16le(0),
+      nameB, comp
+    ]);
+    locals.push({ nameB, crc, compLen: comp.length, rawLen: raw.length, offset });
+    parts.push(local);
+  }
+
+  const cdOffset = parts.reduce((s,p)=>s+p.length,0);
+  const cdParts  = locals.map(l => Buffer.concat([
+    Buffer.from([0x50,0x4B,0x01,0x02]),
+    u16le(20), u16le(20), u16le(0), u16le(8),
+    u16le(0), u16le(0),
+    u32le(l.crc), u32le(l.compLen), u32le(l.rawLen),
+    u16le(l.nameB.length), u16le(0), u16le(0), u16le(0), u16le(0), u32le(0), u32le(l.offset),
+    l.nameB
+  ]));
+
+  const cdSize = cdParts.reduce((s,p)=>s+p.length,0);
+  const eocd = Buffer.concat([
+    Buffer.from([0x50,0x4B,0x05,0x06]),
+    u16le(0), u16le(0),
+    u16le(files.length), u16le(files.length),
+    u32le(cdSize), u32le(cdOffset),
+    u16le(0)
+  ]);
+
+  return Buffer.concat([...parts, ...cdParts, eocd]);
+}
 
 // ─── HEALTH ───────────────────────────────────────────────────
 app.get('/api/health', async (req, res) => {
