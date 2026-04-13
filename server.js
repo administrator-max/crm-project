@@ -6,6 +6,44 @@ const express = require('express');
 const { Pool } = require('pg');
 const path    = require('path');
 
+
+const crypto  = require('crypto');
+
+// ─── USERS (hardcoded) ────────────────────────────────────────
+const USERS = {
+  'jordan.suharto@selarasprima.com':  { password: '2508', name: 'Jordan', display: 'Jordan' },
+  'irma.chairani@selarasprima.com':   { password: '2509', name: 'Irma',   display: 'Irma'   },
+  'robin.wijayanto@selarasprima.com': { password: '2510', name: 'Robin',  display: 'Robin'  },
+};
+
+// Simple in-memory session store (survives restarts via DB if needed later)
+const sessions = {};
+function makeToken() { return crypto.randomBytes(32).toString('hex'); }
+
+// Auth middleware — attach user to req if valid token
+function getUser(req) {
+  const auth = req.headers['authorization'] || '';
+  const token = auth.replace('Bearer ', '').trim();
+  return token ? sessions[token] : null;
+}
+function requireAuth(req, res, next) {
+  const user = getUser(req);
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  req.user = user;
+  next();
+}
+
+// Audit log helper — fire-and-forget
+async function auditLog(pool, user, action, detail) {
+  try {
+    await pool.query(
+      `INSERT INTO audit_log (username, user_name, action, detail, logged_at)
+       VALUES ($1,$2,$3,$4,NOW())`,
+      [user.email, user.name, action, JSON.stringify(detail)]
+    );
+  } catch(_) { /* table may not exist yet — non-fatal */ }
+}
+
 const app  = express();
 const port = process.env.PORT || 3000;
 
@@ -24,6 +62,121 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 const ok   = (res, data) => res.json(data);
 const fail = (res, e)    => res.status(500).json({ error: e.message });
+
+
+// ─── AUTH ─────────────────────────────────────────────────────
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body || {};
+  const user = USERS[email];
+  if (!user || user.password !== String(password)) {
+    return res.status(401).json({ error: 'Email atau password salah.' });
+  }
+  const token = makeToken();
+  sessions[token] = { email, name: user.name, display: user.display };
+  await auditLog(pool, sessions[token], 'LOGIN', { email });
+  ok(res, { token, name: user.name, display: user.display, email });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  const auth = req.headers['authorization'] || '';
+  const token = auth.replace('Bearer ', '').trim();
+  if (token && sessions[token]) {
+    auditLog(pool, sessions[token], 'LOGOUT', {});
+    delete sessions[token];
+  }
+  ok(res, { ok: true });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const user = getUser(req);
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  ok(res, user);
+});
+
+// ─── AUDIT LOG READ ───────────────────────────────────────────
+app.get('/api/audit-log', requireAuth, async (req, res) => {
+  try {
+    const { from, to, user: uq } = req.query;
+    const where = [], vals = [];
+    let i = 1;
+    if (from) { where.push(`logged_at >= $${i++}`); vals.push(from); }
+    if (to)   { where.push(`logged_at <= $${i++}`); vals.push(to + ' 23:59:59'); }
+    if (uq)   { where.push(`username = $${i++}`);   vals.push(uq); }
+    const sql = `SELECT * FROM audit_log${where.length?' WHERE '+where.join(' AND '):''} ORDER BY logged_at DESC LIMIT 200`;
+    ok(res, (await pool.query(sql, vals)).rows);
+  } catch(e) { fail(res, e); }
+});
+
+// ─── EXPORT ENDPOINTS ─────────────────────────────────────────
+// Export Sales Activities as CSV
+app.get('/api/export/activities', requireAuth, async (req, res) => {
+  try {
+    const { from, to, person } = req.query;
+    const where = [], vals = [];
+    let i = 1;
+    if (from)   { where.push(`activity_date >= $${i++}`); vals.push(from); }
+    if (to)     { where.push(`activity_date <= $${i++}`); vals.push(to); }
+    if (person) { where.push(`sales_person = $${i++}`);   vals.push(person); }
+    const sql = `SELECT activity_date,sales_person,customer_visited,calls_made,meetings,quotations_sent,new_opportunities,deals_closed,notes,execution
+                 FROM sales_activities${where.length?' WHERE '+where.join(' AND '):''} ORDER BY activity_date DESC`;
+    const rows = (await pool.query(sql, vals)).rows;
+
+    const header = ['Date','Sales Person','Customer Visited','Calls Made','Meetings','Quotations Sent','New Opportunities','Deals Closed','Notes','Execution'];
+    const escape = v => {
+      if (v === null || v === undefined) return '';
+      const s = String(v);
+      return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g,'""') + '"' : s;
+    };
+    const csv = [header.join(',')]
+      .concat(rows.map(r => [r.activity_date,r.sales_person,r.customer_visited,r.calls_made,r.meetings,r.quotations_sent,r.new_opportunities,r.deals_closed,r.notes,r.execution].map(escape).join(',')))
+      .join('\n');
+
+    await auditLog(pool, req.user, 'EXPORT_ACTIVITIES', { from, to, person, rows: rows.length });
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename="sales_activities.csv"');
+    res.send(csv);
+  } catch(e) { fail(res, e); }
+});
+
+// Export CRM Customer List as CSV
+app.get('/api/export/customers', requireAuth, async (req, res) => {
+  try {
+    const rows = (await pool.query(
+      `SELECT a.sort_order, a.company, a.subsector, a.status, a.owner, a.nextstep, a.synthesis,
+              c.name AS contact_name, c.phone AS contact_phone, c.email AS contact_email, c.role AS contact_role,
+              p.total_deals, p.active_deals, p.active_revenue, p.active_margin,
+              ac.total_calls, ac.total_meetings, ac.total_quotations, ac.last_visit
+       FROM crm_accounts a
+       LEFT JOIN LATERAL (SELECT name,phone,email,role FROM crm_contacts WHERE account_id=a.id ORDER BY sort_order LIMIT 1) c ON true
+       LEFT JOIN LATERAL (SELECT COUNT(*) AS total_deals,
+                                  COUNT(*) FILTER(WHERE stage='Quotation') AS active_deals,
+                                  COALESCE(ROUND(SUM(revenue) FILTER(WHERE stage='Quotation')),0) AS active_revenue,
+                                  COALESCE(ROUND(SUM(margin)  FILTER(WHERE stage='Quotation')),0) AS active_margin
+                           FROM pipeline_opportunities WHERE customer=a.company) p ON true
+       LEFT JOIN LATERAL (SELECT COALESCE(SUM(calls_made),0) AS total_calls,
+                                  COALESCE(SUM(meetings),0) AS total_meetings,
+                                  COALESCE(SUM(quotations_sent),0) AS total_quotations,
+                                  MAX(activity_date) AS last_visit
+                           FROM sales_activities WHERE customer_visited=a.company) ac ON true
+       ORDER BY a.sort_order`
+    )).rows;
+
+    const header = ['No','Company','Subsector','Status','Owner','Next Step','Synthesis','Contact Name','Contact Phone','Contact Email','Contact Role','Total Deals','Active Deals','Active Revenue','Active Margin','Total Calls','Total Meetings','Total Quotations','Last Visit'];
+    const escape = v => {
+      if (v === null || v === undefined) return '';
+      const s = String(v);
+      return s.includes(',') || s.includes('"') || s.includes('\n') ? '"' + s.replace(/"/g,'""') + '"' : s;
+    };
+    const csv = [header.join(',')]
+      .concat(rows.map(r => [r.sort_order,r.company,r.subsector,r.status,r.owner,r.nextstep,r.synthesis,r.contact_name,r.contact_phone,r.contact_email,r.contact_role,r.total_deals,r.active_deals,r.active_revenue,r.active_margin,r.total_calls,r.total_meetings,r.total_quotations,r.last_visit].map(escape).join(',')))
+      .join('\n');
+
+    await auditLog(pool, req.user, 'EXPORT_CUSTOMERS', { rows: rows.length });
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename="customer_list.csv"');
+    res.send(csv);
+  } catch(e) { fail(res, e); }
+});
 
 // ─── HEALTH ───────────────────────────────────────────────────
 app.get('/api/health', async (req, res) => {

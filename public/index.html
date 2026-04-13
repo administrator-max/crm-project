@@ -25,9 +25,13 @@
       <div class="header-sub">CRM Intelligence Dashboard · v2</div>
     </div>
   </div>
-  <div class="hbadge">
+  <div class="hbadge" style="display:flex;align-items:center;gap:12px;">
     <span class="bdate" id="headerDate">📅 Mar 2026</span>
     <div class="blive"><span class="dot"></span>Live</div>
+    <div id="userBadge" style="display:flex;align-items:center;gap:8px;background:rgba(255,255,255,0.12);border-radius:10px;padding:5px 12px;">
+      <span style="font-size:13px;font-weight:600;color:#fff;" id="userBadgeName">—</span>
+      <button onclick="doLogout()" title="Logout" style="background:rgba(255,255,255,0.2);border:none;border-radius:7px;color:#fff;cursor:pointer;font-size:11px;font-weight:600;padding:3px 8px;font-family:DM Sans,sans-serif;">Logout</button>
+    </div>
   </div>
 </header>
 
@@ -275,6 +279,7 @@
           <option value="">All Persons</option>
           <option value="Jordan">Jordan</option>
           <option value="Irma">Irma</option>
+          <option value="Robin">Robin</option>
         </select>
       </div>
       <div class="tscroll">
@@ -295,7 +300,12 @@
      P4 — CUSTOMER RELATIONSHIP
 ═══════════════════════════════════ -->
 <div class="page" id="page-p4">
-  <div class="ph"><div><div class="pt">Customer List</div><div class="ps" id="p4-subtitle">25 active CRM accounts — ongoing inquiries, contacts &amp; next steps</div></div><button class="btn btn-primary" onclick="openAddInquiry()">+ Add Inquiry</button></div>
+  <div class="ph"><div><div class="pt">Customer List</div><div class="ps" id="p4-subtitle">25 active CRM accounts — ongoing inquiries, contacts &amp; next steps</div></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-ghost" onclick="exportCustomers()" title="Export ke CSV">⬇️ Export CSV</button>
+      <button class="btn btn-primary" onclick="openAddInquiry()">+ Add Inquiry</button>
+    </div>
+  </div>
   <div class="mgrid" style="grid-template-columns:repeat(4,1fr);">
     <div class="mc"><div class="micon">🤝</div><div class="mlbl">Total Accounts</div><div class="mval" id="mc-crm-accounts">—</div><div class="msub">Active CRM contacts</div></div>
     <div class="mc teal"><div class="micon">🔍</div><div class="mlbl">On-going Inquiry</div><div class="mval" id="mc-crm-inquiries">—</div><div class="msub">Active relationship mgmt</div></div>
@@ -318,7 +328,10 @@
 <div class="page" id="page-p5">
   <div class="ph">
     <div><div class="pt">Sales Activity Log</div><div class="ps">Activity log per company — all interactions tracked by PT</div></div>
-    <button class="btn btn-primary" onclick="openAddCompany()">+ Add Company</button>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-ghost" onclick="exportActivities()" title="Export ke CSV">⬇️ Export CSV</button>
+      <button class="btn btn-primary" onclick="openAddCompany()">+ Add Company</button>
+    </div>
   </div>
 
   <div class="mgrid" style="grid-template-columns:repeat(4,1fr);margin-bottom:20px;">
@@ -334,6 +347,7 @@
       <option value="">All Persons</option>
       <option value="Jordan">Jordan</option>
       <option value="Irma">Irma</option>
+      <option value="Robin">Robin</option>
     </select>
     <select class="fsel" id="actExecFilter" onchange="filterActivities()">
       <option value="">All Execution</option>
@@ -399,6 +413,8 @@
           <select class="form-select" id="acOwner">
             <option value="Jordan">Jordan</option>
             <option value="Irma">Irma</option>
+            <option value="Robin">Robin</option>
+            <option value="Robin">Robin</option>
           </select>
         </div>
         <!-- Supplier: type field -->
@@ -484,7 +500,7 @@
       <div class="form-grid">
         <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="pf_date" required></div>
         <div class="form-group"><label class="form-label">Sales Person *</label>
-          <select class="form-select" id="pf_sales_owner" required><option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option></select>
+          <select class="form-select" id="pf_sales_owner" required><option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option><option value="Robin">Robin</option></select>
         </div>
         <div class="form-group full"><label class="form-label">Customer *</label><input type="text" class="form-input" id="pf_customer" required></div>
         <div class="form-group"><label class="form-label">Location</label><input type="text" class="form-input" id="pf_location"></div>
@@ -534,12 +550,18 @@
       <input type="hidden" id="af_activity_id">
       <input type="hidden" id="af_company">
       <div style="background:var(--surface2);padding:8px 12px;border-radius:8px;margin-bottom:14px;font-size:13px;font-weight:600;" id="af_company_label">—</div>
+      <input type="hidden" id="af_person">
       <div class="form-grid">
         <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="af_date" required></div>
-        <div class="form-group"><label class="form-label">Sales Person *</label>
-          <select class="form-select" id="af_person" required>
-            <option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option>
+        <div class="form-group"><label class="form-label">Sales Person</label>
+          <!-- Admin (Jordan) sees dropdown; others see read-only display -->
+          <select class="form-select" id="af_person_select" style="display:none;">
+            <option value="">Select…</option>
+            <option value="Jordan">Jordan</option>
+            <option value="Irma">Irma</option>
+            <option value="Robin">Robin</option>
           </select>
+          <div style="padding:9px 12px;background:var(--surface2);border-radius:10px;font-size:13px;font-weight:600;color:var(--primary);" id="af_person_display">—</div>
         </div>
         <div class="form-group"><label class="form-label">Execution</label>
           <select class="form-select" id="af_execution">
@@ -587,6 +609,8 @@
           <select class="form-select" id="iq_owner" required>
             <option value="Jordan">Jordan</option>
             <option value="Irma">Irma</option>
+            <option value="Robin">Robin</option>
+            <option value="Robin">Robin</option>
           </select>
         </div>
         <div class="form-group">
@@ -732,5 +756,72 @@
 </div>
 
 <script src="/js/app.js"></script>
+
+<script>
+// ─── AUTH GUARD ──────────────────────────────────────────────
+(function() {
+  var token = localStorage.getItem('crm_token');
+  if (!token) { location.replace('/login.html'); return; }
+  fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + token } })
+    .then(function(r) { if (!r.ok) { localStorage.removeItem('crm_token'); location.replace('/login.html'); } })
+    .catch(function() { location.replace('/login.html'); });
+  var u = JSON.parse(localStorage.getItem('crm_user') || '{}');
+  var el = document.getElementById('userBadgeName');
+  if (el && u.display) el.textContent = '👤 ' + u.display;
+})();
+
+function doLogout() {
+  var token = localStorage.getItem('crm_token');
+  fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } })
+    .finally(function() {
+      localStorage.removeItem('crm_token');
+      localStorage.removeItem('crm_user');
+      location.replace('/login.html');
+    });
+}
+
+// ─── EXPORT HELPERS ──────────────────────────────────────────
+function authFetch(url) {
+  var token = localStorage.getItem('crm_token');
+  return fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+}
+
+function exportActivities() {
+  var from   = document.getElementById('actFromFilter')  ? document.getElementById('actFromFilter').value  : '';
+  var to     = document.getElementById('actToFilter')    ? document.getElementById('actToFilter').value    : '';
+  var person = document.getElementById('actPersonFilter') ? document.getElementById('actPersonFilter').value : '';
+  var params = new URLSearchParams();
+  if (from)   params.append('from', from);
+  if (to)     params.append('to', to);
+  if (person) params.append('person', person);
+  var url = '/api/export/activities' + (params.toString() ? '?' + params.toString() : '');
+  authFetch(url).then(function(r) {
+    if (!r.ok) { alert('Export gagal. Pastikan Anda sudah login.'); return; }
+    return r.blob();
+  }).then(function(blob) {
+    if (!blob) return;
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'sales_activities_' + new Date().toISOString().slice(0,10) + '.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }).catch(function() { alert('Terjadi kesalahan saat export.'); });
+}
+
+function exportCustomers() {
+  authFetch('/api/export/customers').then(function(r) {
+    if (!r.ok) { alert('Export gagal. Pastikan Anda sudah login.'); return; }
+    return r.blob();
+  }).then(function(blob) {
+    if (!blob) return;
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'customer_list_' + new Date().toISOString().slice(0,10) + '.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }).catch(function() { alert('Terjadi kesalahan saat export.'); });
+}
+</script>
+
 </body>
 </html>

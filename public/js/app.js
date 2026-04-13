@@ -19,6 +19,19 @@ function $(id)        { return document.getElementById(id); }
 function txt(id, val) { const el = $(id); if (el) el.textContent = val; }
 function htm(id, val) { const el = $(id); if (el) el.innerHTML  = val;  }
 
+
+// ─── AUTH FETCH WRAPPER ──────────────────────────────────────
+function authFetch(url, opts) {
+  opts = opts || {};
+  opts.headers = opts.headers || {};
+  var token = localStorage.getItem('crm_token');
+  if (token) opts.headers['Authorization'] = 'Bearer ' + token;
+  return fetch(url, opts).then(function(r) {
+    if (r.status === 401) { localStorage.removeItem('crm_token'); location.replace('/login.html'); }
+    return r;
+  });
+}
+
 // ─── PIPELINE STAGE CLASSIFIER ─────────────────────────────
 function classifyPipelineStage(pipeline) {
   const active = parseInt(pipeline.active_deals) || 0;
@@ -54,7 +67,7 @@ async function updateAction(id, val) {
     sel.className = 'action-sel ' + actionClass(val);
   }
   try {
-    const r = await fetch('/api/pipeline/' + id + '/action', {
+    const r = await authFetch('/api/pipeline/' + id + '/action', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: val || null }),
@@ -89,7 +102,7 @@ async function updateCompanyAction(accountId, company, val) {
     sel.dataset.prev = val;
   });
   try {
-    const r = await fetch('/api/crm/accounts/' + accountId + '/action', {
+    const r = await authFetch('/api/crm/accounts/' + accountId + '/action', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: val || null }),
@@ -161,7 +174,7 @@ function showPage(id) {
 
 // ─── API FETCH WRAPPER ───────────────────────────────────────
 async function api(url) {
-  const r = await fetch(url);
+  const r = await authFetch(url);
   if (!r.ok) {
     const body = await r.text();
     throw new Error(url + ' returned ' + r.status + ': ' + body.substring(0, 100));
@@ -395,11 +408,12 @@ async function loadP3() {
             const marginPct = +o.revenue > 0 ? (+o.margin / +o.revenue * 100).toFixed(1) : '0.0';
             const avgDeal   = +o.deals > 0 ? fmtRp(+o.revenue / +o.deals) : '—';
             const isIrma    = o.sales_owner === 'Irma';
-            const color     = isIrma ? 'var(--danger)' : 'var(--primary)';
+            const isRobinO  = o.sales_owner === 'Robin';
+            const color     = isIrma ? 'var(--danger)' : isRobinO ? '#1A7A4A' : 'var(--primary)';
             return '<div>'
               + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
               + '<div style="display:flex;align-items:center;gap:8px;">'
-              + '<span class="' + (isIrma ? 'oi' : 'oj') + '">' + o.sales_owner + '</span>'
+              + '<span class="' + (isIrma ? 'oi' : o.sales_owner === 'Robin' ? 'or' : 'oj') + '">' + o.sales_owner + '</span>'
               + '<span style="font-size:12px;color:var(--text-muted);">' + o.deals + ' inquiries</span>'
               + '</div>'
               + '<div style="text-align:right;">'
@@ -577,7 +591,7 @@ function renderOwnerChart(data) {
   if (!canvas) return;
   if (!data.length) { htm('ownerDetail',''); return; }
 
-  const ownerColors = { Irma: '#C8392B', Jordan: '#0B3D6B' };
+  const ownerColors = { Irma: '#C8392B', Jordan: '#0B3D6B', Robin: '#1A7A4A' };
   const totalRev = data.reduce((s, o) => s + +o.revenue, 0);
 
   _charts['ownerChart'] = new Chart(canvas, {
@@ -603,7 +617,7 @@ function renderOwnerChart(data) {
     + data.map(o => {
         const pct    = (+o.revenue / totalRev * 100).toFixed(1);
         const color  = ownerColors[o.sales_owner] || '#8EA0B8';
-        const badge  = o.sales_owner === 'Irma' ? '<span class="oi">' + o.sales_owner + '</span>' : '<span class="oj">' + o.sales_owner + '</span>';
+        const badge  = o.sales_owner === 'Irma' ? '<span class="oi">' + o.sales_owner + '</span>' : o.sales_owner === 'Robin' ? '<span class="or">' + o.sales_owner + '</span>' : '<span class="oj">' + o.sales_owner + '</span>';
         return '<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;">'
           + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
           + '<div style="display:flex;align-items:center;gap:8px;">'
@@ -645,7 +659,7 @@ function renderPipelineTable(data) {
     const prob = parseFloat(r.probability_pct || 0);
     const probBadge = prob > 0 ? '<span class="prob-hi">' + (prob*100).toFixed(0) + '%</span>' : '<span class="prob-lo">0%</span>';
     const noteIcon  = r.notes ? '<span title="' + r.notes.replace(/"/g,'&quot;') + '" style="cursor:help;color:var(--accent);">📌</span>' : '—';
-    const ownerBadge = r.sales_owner === 'Jordan' ? '<span class="oj">Jordan</span>' : r.sales_owner === 'Irma' ? '<span class="oi">Irma</span>' : (r.sales_owner || '—');
+    const ownerBadge = r.sales_owner === 'Jordan' ? '<span class="oj">Jordan</span>' : r.sales_owner === 'Irma' ? '<span class="oi">Irma</span>' : r.sales_owner === 'Robin' ? '<span class="or">Robin</span>' : (r.sales_owner || '—');
     const ATTACH_COLORS = { 'Quotation': '#E3F0FF:#1A5AA0', 'PO': '#E8F5E9:#1E8449', 'Payment': '#FFF8E1:#B7770D', 'Delivery Order': '#F3E5F5:#7B1FA2', 'Invoice': '#FDE8E8:#C0392B' };
     const attachParts  = r.attachment && ATTACH_COLORS[r.attachment] ? ATTACH_COLORS[r.attachment].split(':') : null;
     const attachBadge  = attachParts
@@ -752,7 +766,7 @@ async function savePipeline() {
   };
   try {
     const url = id ? '/api/pipeline/' + id : '/api/pipeline';
-    const res = await fetch(url, { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await authFetch(url, { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error('Save failed: ' + res.status);
     closePipelineModal();
     await loadP3();
@@ -763,7 +777,7 @@ async function savePipeline() {
 async function deletePipeline(id) {
   if (!confirm('Delete this opportunity?')) return;
   try {
-    await fetch('/api/pipeline/' + id, { method: 'DELETE' });
+    await authFetch('/api/pipeline/' + id, { method: 'DELETE' });
     await loadP3();
     showToast('Opportunity deleted');
   } catch (e) { showToast('Delete failed', 'error'); }
@@ -814,8 +828,9 @@ async function loadP4() {
 
     htm('crmCards', '<div class="crm-grid">' + accounts.map(a => {
       const isIrma  = a.owner === 'Irma';
+      const isRobin = a.owner === 'Robin';
       const isEproc = (a.status||'').toLowerCase().includes('eproc');
-      const badge   = isIrma ? '<span class="oi">Irma</span>' : '<span class="oj">Jordan</span>';
+      const badge   = isIrma ? '<span class="oi">Irma</span>' : isRobin ? '<span class="or">Robin</span>' : '<span class="oj">Jordan</span>';
       const contacts = (a.contacts||[]).map(c => {
         const role  = c.role ? ' <span style="color:var(--text-muted);font-size:10px;">· ' + c.role + '</span>' : '';
         const phone = c.email
@@ -846,9 +861,9 @@ async function loadP4() {
         : '';
 
       // Status pill only — stage & follow-up dihapus dari halaman ini
-      return '<div class="crm-card ' + (isIrma ? 'irma' : 'jordan') + '">'
+      return '<div class="crm-card ' + (isIrma ? 'irma' : isRobin ? 'robin' : 'jordan') + '">'
         + '<div class="crm-top">'
-        + '<div class="crm-no" style="' + (isIrma ? 'background:var(--danger);' : '') + '">' + a.sort_order + '</div>'
+        + '<div class="crm-no" style="' + (isIrma ? 'background:var(--danger);' : isRobin ? 'background:#1A7A4A;' : '') + '">' + a.sort_order + '</div>'
         + '<div class="crm-name">' + a.company + '</div>'
         + '<span class="cstat-pill ' + (isEproc ? 'eproc' : '') + '">' + (a.status||'—') + '</span>'
         + '</div>'
@@ -975,7 +990,7 @@ function renderCompanyCards(data) {
     var lastDate   = rows.length ? rows[0].activity_date : null;
 
     var personBadges = persons.map(function(p) {
-      return p === 'Jordan' ? '<span class="oj">Jordan</span>' : '<span class="oi">' + p + '</span>';
+      return p === 'Jordan' ? '<span class="oj">Jordan</span>' : p === 'Robin' ? '<span class="or">Robin</span>' : '<span class="oi">' + p + '</span>';
     }).join(' ');
 
     // Activity rows table
@@ -985,6 +1000,7 @@ function renderCompanyCards(data) {
         : '<span style="background:#FFF8E1;color:#B7770D;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;">📋 Planning</span>';
       var pb = r.sales_person === 'Jordan' ? '<span class="oj">Jordan</span>'
              : r.sales_person === 'Irma'   ? '<span class="oi">Irma</span>'
+             : r.sales_person === 'Robin'  ? '<span class="or">Robin</span>'
              : (r.sales_person||'—');
       var auditHtml = r.updated_at
         ? '<div style="font-size:10px;color:var(--text-muted);"><b>' + (r.updated_by||'—') + '</b><br>' + fmtDate(r.updated_at) + '</div>'
@@ -1154,7 +1170,7 @@ async function confirmAddCompany() {
     if (saveTo === 'crm') {
       try {
         var owner = $('acOwner') ? $('acOwner').value : 'Jordan';
-        var res = await fetch('/api/crm/accounts', {
+        var res = await authFetch('/api/crm/accounts', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ company: company, owner: owner, status: 'Prospect', idea: '', synthesis: '', contacts: [] })
         });
@@ -1180,7 +1196,7 @@ async function confirmAddCompany() {
           url     = '/api/market/stockists';
           payload = { company_name: company, category: stype, location: '', annual_volume_mt: 0 };
         }
-        var res = await fetch(url, {
+        var res = await authFetch(url, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
@@ -1215,8 +1231,24 @@ function openAddActivityForCompany(company) {
   $('activityForm').reset();
   // Set after reset (reset clears hidden inputs in some browsers)
   setTimeout(function() {
+    var u = JSON.parse(localStorage.getItem('crm_user') || '{}');
+    var personName = u.name || u.display || '';
+    var isAdmin = (personName === 'Jordan');
     $('af_activity_id').value = '';
     $('af_company').value     = company;
+    // Toggle: admin gets dropdown, others get read-only display
+    var sel  = $('af_person_select');
+    var disp = $('af_person_display');
+    var hiddenPerson = $('af_person');
+    if (isAdmin) {
+      if (sel)  { sel.style.display  = ''; sel.value = personName; sel.required = true; }
+      if (disp) { disp.style.display = 'none'; }
+      if (hiddenPerson) hiddenPerson.value = '';
+    } else {
+      if (sel)  { sel.style.display  = 'none'; sel.required = false; }
+      if (disp) { disp.style.display = ''; disp.textContent = personName || '—'; }
+      if (hiddenPerson) hiddenPerson.value = personName;
+    }
     var lbl = $('af_company_label');
     if (lbl) lbl.textContent  = '🏢 ' + company;
     if ($('af_execution')) $('af_execution').value = 'Planning';
@@ -1237,7 +1269,20 @@ function openEditActivity(id) {
   $('af_company').value     = r.customer_visited || '';
   txt('af_company_label',   '🏢 ' + (r.customer_visited||'—'));
   $('af_date').value        = fmtDate(r.activity_date);
-  $('af_person').value      = r.sales_person || '';
+  var u_edit = JSON.parse(localStorage.getItem('crm_user') || '{}');
+  var isAdminEdit = ((u_edit.name || u_edit.display) === 'Jordan');
+  var sel_e  = $('af_person_select');
+  var disp_e = $('af_person_display');
+  var hiddenPerson_e = $('af_person');
+  if (isAdminEdit) {
+    if (sel_e)  { sel_e.style.display  = ''; sel_e.value = r.sales_person || ''; sel_e.required = true; }
+    if (disp_e) { disp_e.style.display = 'none'; }
+    if (hiddenPerson_e) hiddenPerson_e.value = '';
+  } else {
+    if (sel_e)  { sel_e.style.display  = 'none'; sel_e.required = false; }
+    if (disp_e) { disp_e.style.display = ''; disp_e.textContent = r.sales_person || '—'; }
+    if (hiddenPerson_e) hiddenPerson_e.value = r.sales_person || '';
+  }
   $('af_calls').value       = r.calls_made || 0;
   $('af_meetings').value    = r.meetings || 0;
   $('af_quotations').value  = r.quotations_sent || 0;
@@ -1256,7 +1301,9 @@ async function saveActivity() {
   var company = $('af_company').value;
   var body = {
     activity_date:     $('af_date').value,
-    sales_person:      $('af_person').value,
+    sales_person:      ($('af_person_select') && $('af_person_select').style.display !== 'none')
+                        ? $('af_person_select').value
+                        : $('af_person').value,
     customer_visited:  company,
     calls_made:        parseInt($('af_calls').value)      || 0,
     meetings:          parseInt($('af_meetings').value)   || 0,
@@ -1265,15 +1312,22 @@ async function saveActivity() {
     deals_closed:      parseInt($('af_deals').value)      || 0,
     notes:             $('af_notes').value,
     execution:         $('af_execution') ? $('af_execution').value : 'Planning',
-    updated_by:        $('af_person').value,
+    updated_by:        ($('af_person_select') && $('af_person_select').style.display !== 'none')
+                        ? $('af_person_select').value
+                        : $('af_person').value,
   };
-  if (!body.activity_date || !body.sales_person) {
-    showToast('Date and Sales Person are required', 'error'); return;
+  if (!body.activity_date) {
+    showToast('Date is required', 'error'); return;
+  }
+  if (!body.sales_person) {
+    var u2 = JSON.parse(localStorage.getItem('crm_user') || '{}');
+    body.sales_person = u2.name || u2.display || '';
+    body.updated_by   = body.sales_person;
   }
   try {
     var url = id ? '/api/activities/' + id : '/api/activities';
     var method = id ? 'PUT' : 'POST';
-    var res = await fetch(url, { method: method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    var res = await authFetch(url, { method: method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
     if (!res.ok) throw new Error('Save failed: ' + res.status);
     // Add company to list if not there
     if (company && !_companyList.includes(company)) _companyList.push(company);
@@ -1347,7 +1401,7 @@ function closeHistoryModal() {
 async function deleteActivity(id) {
   if (!confirm('Delete this activity?')) return;
   try {
-    var res = await fetch('/api/activities/' + id, { method: 'DELETE' });
+    var res = await authFetch('/api/activities/' + id, { method: 'DELETE' });
     if (!res.ok) throw new Error('Delete failed');
     await loadP5();
     showToast('Activity deleted');
@@ -1622,7 +1676,7 @@ async function saveSupplier() {
   }
 
   try {
-    var res = await fetch(url, { method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    var res = await authFetch(url, { method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
     if (!res.ok) throw new Error('Save failed: ' + res.status);
     closeSupplierModal();
     await loadPX();
@@ -1637,7 +1691,7 @@ async function deleteSupplier(type, id) {
           : type === 'trading' ? '/api/market/trading/'              + id
           : '/api/market/stockists/' + id;
   try {
-    var res = await fetch(url, { method: 'DELETE' });
+    var res = await authFetch(url, { method: 'DELETE' });
     if (!res.ok) throw new Error('Delete failed');
     await loadPX();
     showToast('Supplier deleted');
@@ -1761,7 +1815,7 @@ async function saveInquiry() {
   try {
     const url    = id ? '/api/crm/accounts/' + id : '/api/crm/accounts';
     const method = id ? 'PUT' : 'POST';
-    const res    = await fetch(url, {
+    const res    = await authFetch(url, {
       method: method,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -1784,7 +1838,7 @@ async function saveInquiry() {
 async function deleteInquiry(id, company) {
   if (!confirm('Delete inquiry for ' + company + '? This cannot be undone.')) return;
   try {
-    const res = await fetch('/api/crm/accounts/' + id, { method: 'DELETE' });
+    const res = await authFetch('/api/crm/accounts/' + id, { method: 'DELETE' });
     if (!res.ok) throw new Error('Delete failed: ' + res.status);
     await loadP4();
     showToast('Inquiry deleted — ' + company);
@@ -1807,7 +1861,7 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   // DB status banner — only alert for seed tables, not user-input tables
-  fetch('/api/db-status')
+  authFetch('/api/db-status')
     .then(function (r) { return r.json(); })
     .then(function (status) {
       if (!status.seeded) {

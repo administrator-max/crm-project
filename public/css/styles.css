@@ -124,6 +124,7 @@ body {
 .sr  { background: #E8F5E9; color: var(--success); }
 .oj  { background: #E3F0FF; color: #1A5AA0; padding: 2px 9px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; }
 .oi  { background: #FCE4EC; color: #C0392B; padding: 2px 9px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; }
+.or  { background: #D4EDDA; color: #155724; padding: 2px 9px; border-radius: 12px; font-size: 11px; font-weight: 600; display: inline-block; }
 .apip { background: #E8F5E9; color: #1E8449; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 700; }
 .apiu { background: #FFF3E0; color: #E67E22; padding: 2px 7px; border-radius: 4px; font-size: 10px; font-weight: 700; }
 .prob-hi { background: #E8F5E9; color: #1E8449; font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; }
@@ -189,6 +190,7 @@ body {
 .crm-card:hover  { box-shadow: var(--shadow-lg); }
 .crm-card.irma   { border-left-color: var(--danger); }
 .crm-card.jordan { border-left-color: var(--primary); }
+.crm-card.robin  { border-left-color: #1A7A4A; }
 .crm-top  { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .crm-no   { width: 24px; height: 24px; background: var(--primary); color: white; font-size: 10px; font-weight: 700; border-radius: 6px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; }
 .crm-name { font-size: 13px; font-weight: 600; color: var(--text-primary); flex: 1; line-height: 1.4; }
