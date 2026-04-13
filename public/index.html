@@ -447,39 +447,24 @@
     <button id="sl-tab-fab"     onclick="showSlTab('fab')"     class="sl-tab">🔧 Fabricator</button>
   </div>
 
-  <div id="sl-pane-mill" class="card">
-    <div class="ch"><div class="ct"><div class="ci">🏭</div>Mill — Global &amp; China Manufacturers</div></div>
-    <div class="cb np"><div class="tscroll"><table class="dt">
-      <thead><tr><th>#</th><th>Brand</th><th>Mill Name</th><th>Country / Province</th><th>Type</th><th></th></tr></thead>
-      <tbody id="slMillBody"><tr><td colspan="5"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
-    </table></div></div>
+  <div id="sl-pane-mill">
+    <div id="slMillBody" class="crm-grid"><div class="loader-wrap"><div class="loader"></div></div></div>
   </div>
 
-  <div id="sl-pane-trading" class="card" style="display:none;">
-    <div class="ch"><div class="ct"><div class="ci">🚢</div>Trading Office — Market Share by Volume</div></div>
-    <div class="cb np"><div class="tscroll"><table class="dt">
-      <thead><tr><th>#</th><th>Company</th><th>Brand</th><th class="num">Volume (MT)</th><th>Market Share</th><th></th></tr></thead>
-      <tbody id="slTradingBody"><tr><td colspan="5"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
-    </table></div></div>
+  <div id="sl-pane-trading" style="display:none;">
+    <div id="slTradingBody" class="crm-grid"><div class="loader-wrap"><div class="loader"></div></div></div>
   </div>
 
-  <div id="sl-pane-dist" class="card" style="display:none;">
-    <div class="ch"><div class="ct"><div class="ci">🏪</div>Distributor</div></div>
-    <div class="cb np"><div class="tscroll"><table class="dt">
-      <thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Volume (MT)</th><th>Size Range</th><th>Remarks</th><th>API</th></tr></thead>
-      <tbody id="slDistBody"><tr><td colspan="7"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
-    </table></div></div>
+  <div id="sl-pane-dist" style="display:none;">
+    <div id="slDistBody" class="crm-grid"><div class="loader-wrap"><div class="loader"></div></div></div>
   </div>
 
-  <div id="sl-pane-fab" class="card" style="display:none;">
-    <div class="ch"><div class="ct"><div class="ci">🔧</div>Fabricator</div></div>
-    <div class="cb np"><div class="tscroll"><table class="dt">
-      <thead><tr><th>#</th><th>Company</th><th>Location</th><th class="num">Volume (MT)</th><th>Size Range</th><th>Remarks</th><th>API</th></tr></thead>
-      <tbody id="slFabBody"><tr><td colspan="7"><div class="loader-wrap"><div class="loader"></div></div></td></tr></tbody>
-    </table></div></div>
+  <div id="sl-pane-fab" style="display:none;">
+    <div id="slFabBody" class="crm-grid"><div class="loader-wrap"><div class="loader"></div></div></div>
   </div>
 
 </div><!-- end page-px -->
+
 
 </div><!-- end .main -->
 
@@ -651,7 +636,7 @@
 
 <!-- Supplier Modal -->
 <div class="modal-overlay" id="supplierModal">
-  <div class="modal" style="max-width:540px;">
+  <div class="modal" style="max-width:580px;">
     <div class="modal-title">
       <span id="supplierModalTitle">Add Supplier</span>
       <button class="modal-close" onclick="closeSupplierModal()">✕</button>
@@ -679,6 +664,10 @@
           <div class="form-group"><label class="form-label">Country</label><input type="text" class="form-input" id="sl_country" placeholder="e.g. Sweden"></div>
           <div class="form-group full"><label class="form-label">Mill Name *</label><input type="text" class="form-input" id="sl_mill_name" placeholder="e.g. SSAB AB"></div>
           <div class="form-group full"><label class="form-label">City / Province (China)</label><input type="text" class="form-input" id="sl_city_province" placeholder="e.g. Wuhan, Hubei"></div>
+          <div class="form-group"><label class="form-label">Contact Name</label><input type="text" class="form-input" id="sl_contact_name" placeholder="e.g. John Smith"></div>
+          <div class="form-group"><label class="form-label">Contact Phone</label><input type="text" class="form-input" id="sl_contact_phone" placeholder="e.g. +62-21-xxx"></div>
+          <div class="form-group full"><label class="form-label">Website</label><input type="text" class="form-input" id="sl_website" placeholder="e.g. https://ssab.com"></div>
+          <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="sl_notes" rows="2" placeholder="Additional notes…"></textarea></div>
         </div>
       </div>
 
@@ -687,9 +676,13 @@
         <div class="form-grid">
           <div class="form-group full"><label class="form-label">Company Name *</label><input type="text" class="form-input" id="sl_company_name"></div>
           <div class="form-group"><label class="form-label">Brand</label><input type="text" class="form-input" id="sl_brand_t"></div>
+          <div class="form-group"><label class="form-label">Location</label><input type="text" class="form-input" id="sl_location_t" placeholder="e.g. Jakarta"></div>
           <div class="form-group"><label class="form-label">Annual Volume (MT)</label><input type="number" class="form-input" id="sl_volume" value="0" min="0" step="0.001"></div>
           <div class="form-group"><label class="form-label">Market Share (%)</label><input type="number" class="form-input" id="sl_market_share" value="0" min="0" max="100" step="0.01"></div>
           <div class="form-group"><label class="form-label">Color</label><input type="color" class="form-input" id="sl_color" value="#0B3D6B" style="height:38px;padding:4px;"></div>
+          <div class="form-group"><label class="form-label">Contact Name</label><input type="text" class="form-input" id="sl_contact_name_t" placeholder="e.g. John Smith"></div>
+          <div class="form-group"><label class="form-label">Contact Phone</label><input type="text" class="form-input" id="sl_contact_phone_t"></div>
+          <div class="form-group full"><label class="form-label">Notes</label><textarea class="form-textarea" id="sl_notes_t" rows="2"></textarea></div>
         </div>
       </div>
 
@@ -707,7 +700,10 @@
               <option value="API-U">API-U</option>
             </select>
           </div>
-          <div class="form-group full"><label class="form-label">Remarks</label><input type="text" class="form-input" id="sl_remarks"></div>
+          <div class="form-group"><label class="form-label">Contact Name</label><input type="text" class="form-input" id="sl_contact_name_s" placeholder="e.g. Pak Budi"></div>
+          <div class="form-group"><label class="form-label">Contact Phone</label><input type="text" class="form-input" id="sl_contact_phone_s"></div>
+          <div class="form-group full"><label class="form-label">Remarks / Notes</label><input type="text" class="form-input" id="sl_remarks"></div>
+          <div class="form-group full"><label class="form-label">Website</label><input type="text" class="form-input" id="sl_website_s" placeholder="https://..."></div>
         </div>
       </div>
 
@@ -718,7 +714,6 @@
     </form>
   </div>
 </div>
-
 
 <!-- Activity History Modal -->
 <div class="modal-overlay" id="historyModal">

@@ -1394,7 +1394,7 @@ function expandAllActivity(expand) {
 // ═══════════════════════════════════════════════════════════════
 // PX — SUPPLIER LIST
 // ═══════════════════════════════════════════════════════════════
-// Cache supplier data untuk edit
+var currentSlTab = 'global';
 let _slData = { global: [], china: [], trading: [], dist: [], fab: [] };
 
 async function loadPX() {
@@ -1404,119 +1404,104 @@ async function loadPX() {
       api('/api/market/trading'),
       api('/api/market/stockists'),
     ]);
-
     const glb  = mfr.global || [];
     const chn  = mfr.china  || [];
     const fab  = stockists.filter(s => s.category === 'Fabricator');
     const dist = stockists.filter(s => s.category === 'Distributor');
-
-    // Cache
-    _slData = { global: glb, china: chn, trading: trading, dist: dist, fab: fab };
+    _slData = { global: glb, china: chn, trading, dist, fab };
 
     txt('mc-sl-mills',    glb.length + chn.length);
     txt('mc-sl-trading',  trading.length);
     txt('mc-sl-dist',     dist.length);
     txt('mc-sl-fab',      fab.length);
+    txt('mc-sl-trading-vol', fmtN(trading.reduce((s,t)=>s+ +t.annual_volume_mt,0)) + ' MT');
+    txt('mc-sl-dist-vol',    fmtN(dist.reduce((s,r)=>s+ +r.annual_volume_mt,0)) + ' MT');
+    txt('mc-sl-fab-vol',     fmtN(fab.reduce((s,r)=>s+ +r.annual_volume_mt,0)) + ' MT');
 
-    // ── Mill Tab ──────────────────────────────────────────────
-    const maxVol = trading.length ? Math.max(...trading.map(t => +t.annual_volume_mt)) : 1;
-
-    htm('slMillBody',
-      glb.map((m, i) =>
-        '<tr>'
-        + '<td>' + (i+1) + '</td>'
-        + '<td><b>' + m.brand + '</b></td>'
-        + '<td>' + m.mill_name + '</td>'
-        + '<td><span style="background:#E3F0FF;color:#1A5AA0;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;">' + m.country + '</span></td>'
-        + '<td><span style="background:#E8F5E9;color:#1E8449;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">Global</span></td>'
-        + '<td style="white-space:nowrap;">'
-        + '<button class="btn btn-ghost btn-sm" data-id="' + m.id + '" onclick="openEditSupplier(\'global\', +this.dataset.id)">✏️</button> '
-        + '<button class="btn btn-ghost btn-sm" data-id="' + m.id + '" onclick="deleteSupplier(\'global\', +this.dataset.id)" style="color:var(--danger);">🗑</button>'
-        + '</td>'
-        + '</tr>'
-      ).join('') +
-      chn.map((m, i) =>
-        '<tr>'
-        + '<td>' + (glb.length + i + 1) + '</td>'
-        + '<td><b>' + m.brand + '</b></td>'
-        + '<td>' + m.mill_name + '</td>'
-        + '<td>' + (m.city_province||'—') + '</td>'
-        + '<td><span style="background:#FFF8E1;color:#B7770D;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;">China</span></td>'
-        + '<td style="white-space:nowrap;">'
-        + '<button class="btn btn-ghost btn-sm" data-id="' + m.id + '" onclick="openEditSupplier(\'china\', +this.dataset.id)">✏️</button> '
-        + '<button class="btn btn-ghost btn-sm" data-id="' + m.id + '" onclick="deleteSupplier(\'china\', +this.dataset.id)" style="color:var(--danger);">🗑</button>'
-        + '</td>'
-        + '</tr>'
-      ).join('')
-    );
-
-    // ── Trading Office Tab ────────────────────────────────────
-    htm('slTradingBody',
-      trading.map((t, i) =>
-        '<tr>'
-        + '<td>' + (i+1) + '</td>'
-        + '<td><b>' + t.company_name + '</b></td>'
-        + '<td>' + (t.brand||'—') + '</td>'
-        + '<td class="num">' + fmtN(t.annual_volume_mt) + ' MT</td>'
-        + '<td>'
-        + '<div style="display:flex;align-items:center;gap:8px;">'
-        + '<div style="flex:1;background:var(--border);border-radius:4px;height:6px;overflow:hidden;min-width:60px;">'
-        + '<div style="background:' + (t.color_hex||'var(--primary)') + ';height:100%;width:' + (+t.annual_volume_mt/maxVol*100).toFixed(1) + '%;"></div>'
-        + '</div>'
-        + '<span style="font-size:11px;font-weight:700;color:var(--primary);">' + (+t.market_share_pct*100).toFixed(1) + '%</span>'
-        + '</div>'
-        + '</td>'
-        + '<td style="white-space:nowrap;">'
-        + '<button class="btn btn-ghost btn-sm" data-id="' + t.id + '" onclick="openEditSupplier(\'trading\', +this.dataset.id)">✏️</button> '
-        + '<button class="btn btn-ghost btn-sm" data-id="' + t.id + '" onclick="deleteSupplier(\'trading\', +this.dataset.id)" style="color:var(--danger);">🗑</button>'
-        + '</td>'
-        + '</tr>'
-      ).join('')
-    );
-
-    // ── Distributor / Fabricator Tab ──────────────────────────
-    const renderStockistRows = function(rows) {
-      return rows.map(function(r, i) {
-        return '<tr>'
-          + '<td>' + (i+1) + '</td>'
-          + '<td><b>' + r.company_name + '</b></td>'
-          + '<td>' + (r.location||'—') + '</td>'
-          + '<td class="num">' + fmtN(r.annual_volume_mt) + ' MT</td>'
-          + '<td>' + (r.size_range||'—') + '</td>'
-          + '<td style="font-size:11px;color:var(--text-muted);">' + (r.remarks||'—') + '</td>'
-          + '<td>' + (r.api_status ? '<span class="' + (r.api_status==='API-P'?'apip':'apiu') + '">' + r.api_status + '</span>' : '—') + '</td>'
-          + '<td style="white-space:nowrap;">'
-          + '<button class="btn btn-ghost btn-sm" data-type="' + r.category.toLowerCase() + '" data-id="' + r.id + '" onclick="openEditSupplier(this.dataset.type, +this.dataset.id)">✏️</button> '
-          + '<button class="btn btn-ghost btn-sm" data-type="' + r.category.toLowerCase() + '" data-id="' + r.id + '" onclick="deleteSupplier(this.dataset.type, +this.dataset.id)" style="color:var(--danger);">🗑</button>'
-          + '</td>'
-          + '</tr>';
-      }).join('');
-    };
-
-    htm('slDistBody', renderStockistRows(dist) || '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">No data</td></tr>');
-    htm('slFabBody',  renderStockistRows(fab)  || '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">No data</td></tr>');
-
-    txt('mc-sl-trading-vol', fmtN(trading.reduce(function(s,t){return s+ +t.annual_volume_mt;},0)) + ' MT');
-    txt('mc-sl-dist-vol',    fmtN(dist.reduce(function(s,r){return s+ +r.annual_volume_mt;},0)) + ' MT');
-    txt('mc-sl-fab-vol',     fmtN(fab.reduce(function(s,r){return s+ +r.annual_volume_mt;},0)) + ' MT');
-
-  } catch (e) {
+    htm('slMillBody',    renderSupplierCards([...glb.map(m=>({...m,_type:'global'})), ...chn.map(m=>({...m,_type:'china'}))]));
+    htm('slTradingBody', renderSupplierCards(trading.map(t=>({...t,_type:'trading'}))));
+    htm('slDistBody',    renderSupplierCards(dist.map(r=>({...r,_type:'distributor'}))));
+    htm('slFabBody',     renderSupplierCards(fab.map(r=>({...r,_type:'fabricator'}))));
+  } catch(e) {
     console.error('PX error:', e);
-    htm('slMillBody', '<tr><td colspan="6">' + renderError(e, 'Supplier List') + '</td></tr>');
+    htm('slMillBody', renderError(e, 'Supplier List'));
   }
 }
 
-// ── Supplier CRUD ─────────────────────────────────────────────
+function renderSupplierCards(items) {
+  if (!items.length) return '<div class="empty" style="padding:40px;text-align:center;"><div class="eicon">🏭</div><div class="etitle">No data yet</div><div class="edesc">Click "+ Add Supplier" to get started.</div></div>';
+
+  return items.map(function(s, i) {
+    var type     = s._type;
+    var isChina  = type === 'china';
+    var isMill   = type === 'global' || isChina;
+    var isTrade  = type === 'trading';
+
+    // Name line
+    var name     = isMill  ? (s.brand || s.mill_name)
+                 : (s.company_name || s.brand || '—');
+    var subname  = isMill  ? s.mill_name  : (isTrade ? s.brand : '');
+    var location = isMill  ? (isChina ? s.city_province : s.country)
+                 : (s.location || '—');
+    var typeBadge = type === 'global'      ? '<span style="background:#E8F5E9;color:#1E8449;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;">🌐 Global</span>'
+                  : type === 'china'       ? '<span style="background:#FFF8E1;color:#B7770D;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;">🇨🇳 China</span>'
+                  : type === 'trading'     ? '<span style="background:#E3F0FF;color:#1A5AA0;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;">🚢 Trading</span>'
+                  : type === 'distributor' ? '<span style="background:#F3E8FF;color:#7B3FA0;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;">🏪 Distributor</span>'
+                  : '<span style="background:#FFE8E8;color:#A03F3F;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:700;">🔧 Fabricator</span>';
+
+    var apiPill  = s.api_status ? '<span class="' + (s.api_status==='API-P'?'apip':'apiu') + '">' + s.api_status + '</span>' : '';
+    var volStr   = (s.annual_volume_mt > 0) ? fmtN(s.annual_volume_mt) + ' MT' : '';
+    var sizeStr  = s.size_range || '';
+    var notes    = isTrade ? (s.notes||s.remarks||'') : (s.notes || s.remarks || '');
+    var contact  = s.contact_name
+                   ? '<div style="margin-top:8px;"><div style="font-size:10px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px;">👤 Contact</div>'
+                     + '<div style="display:flex;justify-content:space-between;align-items:center;">'
+                     + '<span style="font-weight:600;font-size:12px;">' + s.contact_name + '</span>'
+                     + (s.contact_phone ? '<span style="font-family:monospace;font-size:11px;">📞 ' + s.contact_phone + '</span>' : '')
+                     + '</div></div>'
+                   : '';
+
+    var dataId   = 'data-id="' + s.id + '" data-type="' + type + '"';
+
+    return '<div class="crm-card" style="border-left:3px solid ' + (isChina ? 'var(--accent)' : isTrade ? 'var(--primary)' : 'var(--teal)') + ';">'
+      + '<div class="crm-top">'
+      + '<div class="crm-no" style="background:var(--teal);">' + (i+1) + '</div>'
+      + '<div class="crm-name">' + name + '</div>'
+      + typeBadge
+      + '</div>'
+      + '<div class="crm-body">'
+      + (subname   ? '<div class="crm-row"><span class="crm-lbl">Mill</span><span class="crm-val">' + subname + '</span></div>' : '')
+      + (location  ? '<div class="crm-row"><span class="crm-lbl">Location</span><span class="crm-val" style="color:var(--text-muted);">' + location + '</span></div>' : '')
+      + (volStr    ? '<div class="crm-row"><span class="crm-lbl">Volume</span><span class="crm-val">' + volStr + (sizeStr ? ' · ' + sizeStr : '') + '</span></div>' : '')
+      + (isTrade && s.market_share_pct > 0 ? '<div class="crm-row"><span class="crm-lbl">Market Share</span><span class="crm-val" style="color:var(--primary);font-weight:700;">' + (+s.market_share_pct*100).toFixed(1) + '%</span></div>' : '')
+      + (apiPill   ? '<div class="crm-row"><span class="crm-lbl">API</span><span class="crm-val">' + apiPill + '</span></div>' : '')
+      + contact
+      + (notes     ? '<div style="margin-top:8px;font-size:11px;color:var(--text-secondary);">' + notes + '</div>' : '')
+      + '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:6px;justify-content:flex-end;">'
+      + '<button class="btn btn-ghost btn-sm" ' + dataId + ' onclick="openEditSupplier(this.dataset.type, +this.dataset.id)">✏️ Edit</button>'
+      + '<button class="btn btn-ghost btn-sm" ' + dataId + ' onclick="deleteSupplier(this.dataset.type, +this.dataset.id)" style="color:var(--danger);">🗑 Delete</button>'
+      + '</div>'
+      + '</div>'
+      + '</div>';
+  }).join('');
+}
+
+function showSlTab(tab) {
+  currentSlTab = tab;
+  ['mill','trading','dist','fab'].forEach(function(t) {
+    var btn  = $('sl-tab-' + t);
+    var pane = $('sl-pane-' + t);
+    if (btn)  btn.classList.toggle('sl-tab-active', t === tab);
+    if (pane) pane.style.display = t === tab ? '' : 'none';
+  });
+}
 
 function openAddSupplier(type) {
   $('supplierForm').reset();
   var t = type || currentSlTab || 'global';
   $('sl_id').value   = '';
   $('sl_type').value = t;
-  if ($('sl_type_select')) {
-    $('sl_type_select').value    = t;
-    $('sl_type_select').disabled = false;
-  }
+  if ($('sl_type_select')) { $('sl_type_select').value = t; $('sl_type_select').disabled = false; }
   showSupplierFields(t);
   txt('supplierModalTitle', 'Add Supplier');
   $('supplierModal').classList.add('open');
@@ -1524,134 +1509,139 @@ function openAddSupplier(type) {
 
 function openEditSupplier(type, id) {
   id = +id;
-  var src = type === 'global'      ? _slData.global
-          : type === 'china'       ? _slData.china
-          : type === 'trading'     ? _slData.trading
-          : type === 'distributor' ? _slData.dist
-          : _slData.fab;
+  var src = type === 'global' ? _slData.global : type === 'china' ? _slData.china
+          : type === 'trading' ? _slData.trading : type === 'distributor' ? _slData.dist : _slData.fab;
   var r = src.find(function(x){ return +x.id === id; });
-  if (!r) { showToast('Data not found — please refresh the page', 'error'); return; }
+  if (!r) { showToast('Data not found — please refresh', 'error'); return; }
 
   $('sl_id').value   = r.id;
   $('sl_type').value = type;
-  if ($('sl_type_select')) $('sl_type_select').value = type;
+  if ($('sl_type_select')) { $('sl_type_select').value = type; $('sl_type_select').disabled = true; }
   showSupplierFields(type);
 
   if (type === 'global' || type === 'china') {
-    if ($('sl_brand'))         $('sl_brand').value         = r.brand || '';
-    if ($('sl_mill_name'))     $('sl_mill_name').value     = r.mill_name || '';
-    if ($('sl_country'))       $('sl_country').value       = r.country || '';
-    if ($('sl_city_province')) $('sl_city_province').value = r.city_province || '';
+    if ($('sl_brand'))          $('sl_brand').value          = r.brand || '';
+    if ($('sl_mill_name'))      $('sl_mill_name').value      = r.mill_name || '';
+    if ($('sl_country'))        $('sl_country').value        = r.country || '';
+    if ($('sl_city_province'))  $('sl_city_province').value  = r.city_province || '';
+    if ($('sl_contact_name'))   $('sl_contact_name').value   = r.contact_name || '';
+    if ($('sl_contact_phone'))  $('sl_contact_phone').value  = r.contact_phone || '';
+    if ($('sl_website'))        $('sl_website').value        = r.website || '';
+    if ($('sl_notes'))          $('sl_notes').value          = r.notes || '';
   } else if (type === 'trading') {
-    if ($('sl_company_name'))  $('sl_company_name').value  = r.company_name || '';
-    if ($('sl_brand_t'))       $('sl_brand_t').value       = r.brand || '';
-    if ($('sl_volume'))        $('sl_volume').value        = r.annual_volume_mt || 0;
-    if ($('sl_market_share'))  $('sl_market_share').value  = +(r.market_share_pct||0)*100;
-    if ($('sl_color'))         $('sl_color').value         = r.color_hex || '#0B3D6B';
+    if ($('sl_company_name'))   $('sl_company_name').value   = r.company_name || '';
+    if ($('sl_brand_t'))        $('sl_brand_t').value        = r.brand || '';
+    if ($('sl_location_t'))     $('sl_location_t').value     = r.location || '';
+    if ($('sl_volume'))         $('sl_volume').value         = r.annual_volume_mt || 0;
+    if ($('sl_market_share'))   $('sl_market_share').value   = +(r.market_share_pct||0)*100;
+    if ($('sl_color'))          $('sl_color').value          = r.color_hex || '#0B3D6B';
+    if ($('sl_contact_name_t')) $('sl_contact_name_t').value = r.contact_name || '';
+    if ($('sl_contact_phone_t'))$('sl_contact_phone_t').value= r.contact_phone || '';
+    if ($('sl_notes_t'))        $('sl_notes_t').value        = r.notes || '';
   } else {
-    if ($('sl_company_s'))  $('sl_company_s').value  = r.company_name || '';
-    if ($('sl_location'))   $('sl_location').value   = r.location || '';
-    if ($('sl_volume_s'))   $('sl_volume_s').value   = r.annual_volume_mt || 0;
-    if ($('sl_size_range')) $('sl_size_range').value = r.size_range || '';
-    if ($('sl_remarks'))    $('sl_remarks').value    = r.remarks || '';
-    if ($('sl_api_status')) $('sl_api_status').value = r.api_status || '';
-    if ($('sl_category'))   $('sl_category').value   = r.category || 'Distributor';
+    if ($('sl_company_s'))      $('sl_company_s').value      = r.company_name || '';
+    if ($('sl_location'))       $('sl_location').value       = r.location || '';
+    if ($('sl_volume_s'))       $('sl_volume_s').value       = r.annual_volume_mt || 0;
+    if ($('sl_size_range'))     $('sl_size_range').value     = r.size_range || '';
+    if ($('sl_remarks'))        $('sl_remarks').value        = r.remarks || '';
+    if ($('sl_api_status'))     $('sl_api_status').value     = r.api_status || '';
+    if ($('sl_contact_name_s')) $('sl_contact_name_s').value = r.contact_name || '';
+    if ($('sl_contact_phone_s'))$('sl_contact_phone_s').value= r.contact_phone || '';
+    if ($('sl_website_s'))      $('sl_website_s').value      = r.website || '';
+    if ($('sl_category'))       $('sl_category').value       = r.category || 'Distributor';
   }
-
   txt('supplierModalTitle', 'Edit Supplier');
   $('supplierModal').classList.add('open');
 }
 
-function closeSupplierModal() { $('supplierModal').classList.remove('open'); }
+function closeSupplierModal() {
+  if ($('sl_type_select')) $('sl_type_select').disabled = false;
+  $('supplierModal').classList.remove('open');
+}
 
 function showSupplierFields(type) {
   ['sl-fields-mill','sl-fields-trading','sl-fields-stockist'].forEach(function(id){
     var el = $(id); if (el) el.style.display = 'none';
   });
-  if (type === 'global' || type === 'china') { var el = $('sl-fields-mill'); if (el) el.style.display = ''; }
-  else if (type === 'trading')               { var el = $('sl-fields-trading'); if (el) el.style.display = ''; }
-  else                                        { var el = $('sl-fields-stockist'); if (el) el.style.display = ''; }
-
-  // Update category hidden field for stockist
+  var show = type === 'global' || type === 'china' ? 'sl-fields-mill'
+           : type === 'trading' ? 'sl-fields-trading' : 'sl-fields-stockist';
+  var el = $(show); if (el) el.style.display = '';
   if ($('sl_category')) {
     $('sl_category').value = type === 'distributor' ? 'Distributor' : type === 'fabricator' ? 'Fabricator' : 'OEM';
   }
 }
 
 async function saveSupplier() {
-  var id   = $('sl_id').value;
-  var type = $('sl_type').value;
-  var body = {}, url = '', method = id ? 'PUT' : 'POST';
+  var id     = $('sl_id').value;
+  var type   = $('sl_type').value;
+  var method = id ? 'PUT' : 'POST';
+  var body   = {}, url = '';
 
   if (type === 'global' || type === 'china') {
     body = {
-      brand:         $('sl_brand') ? $('sl_brand').value : '',
-      mill_name:     $('sl_mill_name') ? $('sl_mill_name').value : '',
-      country:       $('sl_country') ? $('sl_country').value : '',
+      brand:         $('sl_brand')         ? $('sl_brand').value         : '',
+      mill_name:     $('sl_mill_name')     ? $('sl_mill_name').value     : '',
+      country:       $('sl_country')       ? $('sl_country').value       : '',
       city_province: $('sl_city_province') ? $('sl_city_province').value : '',
+      contact_name:  $('sl_contact_name')  ? $('sl_contact_name').value  : '',
+      contact_phone: $('sl_contact_phone') ? $('sl_contact_phone').value : '',
+      website:       $('sl_website')       ? $('sl_website').value       : '',
+      notes:         $('sl_notes')         ? $('sl_notes').value         : '',
     };
     if (!body.brand || !body.mill_name) { showToast('Brand dan Mill Name wajib diisi', 'error'); return; }
     url = id ? '/api/market/manufacturers/' + type + '/' + id : '/api/market/manufacturers/' + type;
   } else if (type === 'trading') {
     body = {
-      company_name:    $('sl_company_name') ? $('sl_company_name').value : '',
-      brand:           $('sl_brand_t') ? $('sl_brand_t').value : '',
-      annual_volume_mt:parseFloat($('sl_volume') ? $('sl_volume').value : 0) || 0,
-      market_share_pct:parseFloat($('sl_market_share') ? $('sl_market_share').value : 0)/100 || 0,
-      color_hex:       $('sl_color') ? $('sl_color').value : '#0B3D6B',
+      company_name:     $('sl_company_name')   ? $('sl_company_name').value   : '',
+      brand:            $('sl_brand_t')         ? $('sl_brand_t').value        : '',
+      location:         $('sl_location_t')      ? $('sl_location_t').value     : '',
+      annual_volume_mt: parseFloat($('sl_volume') ? $('sl_volume').value : 0) || 0,
+      market_share_pct: parseFloat($('sl_market_share') ? $('sl_market_share').value : 0)/100 || 0,
+      color_hex:        $('sl_color')           ? $('sl_color').value          : '#0B3D6B',
+      contact_name:     $('sl_contact_name_t')  ? $('sl_contact_name_t').value : '',
+      contact_phone:    $('sl_contact_phone_t') ? $('sl_contact_phone_t').value: '',
+      notes:            $('sl_notes_t')          ? $('sl_notes_t').value        : '',
     };
     if (!body.company_name) { showToast('Company Name wajib diisi', 'error'); return; }
     url = id ? '/api/market/trading/' + id : '/api/market/trading';
   } else {
     body = {
-      category:        $('sl_category') ? $('sl_category').value : 'Distributor',
-      company_name:    $('sl_company_s') ? $('sl_company_s').value : '',
-      location:        $('sl_location') ? $('sl_location').value : '',
-      annual_volume_mt:parseFloat($('sl_volume_s') ? $('sl_volume_s').value : 0) || 0,
-      size_range:      $('sl_size_range') ? $('sl_size_range').value : '',
-      remarks:         $('sl_remarks') ? $('sl_remarks').value : '',
-      api_status:      $('sl_api_status') ? ($('sl_api_status').value || null) : null,
+      category:         $('sl_category')       ? $('sl_category').value       : 'Distributor',
+      company_name:     $('sl_company_s')       ? $('sl_company_s').value      : '',
+      location:         $('sl_location')        ? $('sl_location').value       : '',
+      annual_volume_mt: parseFloat($('sl_volume_s') ? $('sl_volume_s').value : 0) || 0,
+      size_range:       $('sl_size_range')      ? $('sl_size_range').value     : '',
+      remarks:          $('sl_remarks')         ? $('sl_remarks').value        : '',
+      api_status:       $('sl_api_status')      ? ($('sl_api_status').value || null) : null,
+      contact_name:     $('sl_contact_name_s')  ? $('sl_contact_name_s').value : '',
+      contact_phone:    $('sl_contact_phone_s') ? $('sl_contact_phone_s').value: '',
+      website:          $('sl_website_s')       ? $('sl_website_s').value      : '',
     };
     if (!body.company_name) { showToast('Company Name wajib diisi', 'error'); return; }
     url = id ? '/api/market/stockists/' + id : '/api/market/stockists';
   }
 
   try {
-    var r = await fetch(url, { method: method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error('Save failed: ' + r.status);
+    var res = await fetch(url, { method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error('Save failed: ' + res.status);
     closeSupplierModal();
     await loadPX();
-    // Refresh P1 juga karena stockist counts berubah
     showToast(id ? 'Supplier updated' : 'Supplier added');
-  } catch (e) { showToast(e.message, 'error'); }
+  } catch(e) { showToast(e.message, 'error'); }
 }
 
 async function deleteSupplier(type, id) {
   if (!confirm('Hapus supplier ini?')) return;
   var url = type === 'global'  ? '/api/market/manufacturers/global/' + id
-          : type === 'china'   ? '/api/market/manufacturers/china/' + id
-          : type === 'trading' ? '/api/market/trading/' + id
+          : type === 'china'   ? '/api/market/manufacturers/china/'  + id
+          : type === 'trading' ? '/api/market/trading/'              + id
           : '/api/market/stockists/' + id;
   try {
-    var r = await fetch(url, { method: 'DELETE' });
-    if (!r.ok) throw new Error('Delete failed: ' + r.status);
+    var res = await fetch(url, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Delete failed');
     await loadPX();
     showToast('Supplier deleted');
-  } catch (e) { showToast(e.message, 'error'); }
-}
-
-
-// Tab switcher untuk Supplier List
-var currentSlTab = 'global';
-
-function showSlTab(tab) {
-  currentSlTab = tab;
-  ['mill','trading','dist','fab'].forEach(function(t) {
-    const btn  = $('sl-tab-' + t);
-    const pane = $('sl-pane-' + t);
-    if (btn)  btn.classList.toggle('sl-tab-active', t === tab);
-    if (pane) pane.style.display = t === tab ? '' : 'none';
-  });
+  } catch(e) { showToast(e.message, 'error'); }
 }
 
 

@@ -123,8 +123,8 @@ app.post('/api/market/manufacturers/global', async (req, res) => {
     const d = req.body;
     const so = +(await pool.query('SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM global_manufacturers')).rows[0].n;
     const r = await pool.query(
-      `INSERT INTO global_manufacturers (sort_order,brand,mill_name,country,category) VALUES ($1,$2,$3,$4,'global') RETURNING *`,
-      [so, d.brand, d.mill_name, d.country]
+      `INSERT INTO global_manufacturers (sort_order,brand,mill_name,country,category,notes,contact_name,contact_phone,website) VALUES ($1,$2,$3,$4,'global',$5,$6,$7,$8) RETURNING *`,
+      [so, d.brand, d.mill_name, d.country, d.notes||null, d.contact_name||null, d.contact_phone||null, d.website||null]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -133,8 +133,8 @@ app.put('/api/market/manufacturers/global/:id', async (req, res) => {
   try {
     const d = req.body;
     const r = await pool.query(
-      `UPDATE global_manufacturers SET brand=$1,mill_name=$2,country=$3 WHERE id=$4 RETURNING *`,
-      [d.brand, d.mill_name, d.country, req.params.id]
+      `UPDATE global_manufacturers SET brand=$1,mill_name=$2,country=$3,notes=$4,contact_name=$5,contact_phone=$6,website=$7 WHERE id=$8 RETURNING *`,
+      [d.brand, d.mill_name, d.country, d.notes||null, d.contact_name||null, d.contact_phone||null, d.website||null, req.params.id]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -152,8 +152,8 @@ app.post('/api/market/manufacturers/china', async (req, res) => {
     const d = req.body;
     const so = +(await pool.query('SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM china_manufacturers')).rows[0].n;
     const r = await pool.query(
-      `INSERT INTO china_manufacturers (sort_order,brand,mill_name,city_province) VALUES ($1,$2,$3,$4) RETURNING *`,
-      [so, d.brand, d.mill_name, d.city_province||null]
+      `INSERT INTO china_manufacturers (sort_order,brand,mill_name,city_province,notes,contact_name,contact_phone,website) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [so, d.brand, d.mill_name, d.city_province||null, d.notes||null, d.contact_name||null, d.contact_phone||null, d.website||null]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -162,8 +162,8 @@ app.put('/api/market/manufacturers/china/:id', async (req, res) => {
   try {
     const d = req.body;
     const r = await pool.query(
-      `UPDATE china_manufacturers SET brand=$1,mill_name=$2,city_province=$3 WHERE id=$4 RETURNING *`,
-      [d.brand, d.mill_name, d.city_province||null, req.params.id]
+      `UPDATE china_manufacturers SET brand=$1,mill_name=$2,city_province=$3,notes=$4,contact_name=$5,contact_phone=$6,website=$7 WHERE id=$8 RETURNING *`,
+      [d.brand, d.mill_name, d.city_province||null, d.notes||null, d.contact_name||null, d.contact_phone||null, d.website||null, req.params.id]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -181,8 +181,8 @@ app.post('/api/market/trading', async (req, res) => {
     const d = req.body;
     const so = +(await pool.query('SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM trading_offices')).rows[0].n;
     const r = await pool.query(
-      `INSERT INTO trading_offices (sort_order,company_name,brand,annual_volume_mt,market_share_pct,color_hex) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [so, d.company_name, d.brand||null, d.annual_volume_mt||0, d.market_share_pct||0, d.color_hex||'#0B3D6B']
+      `INSERT INTO trading_offices (sort_order,company_name,brand,annual_volume_mt,market_share_pct,color_hex,notes,contact_name,contact_phone,location) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [so, d.company_name, d.brand||null, d.annual_volume_mt||0, d.market_share_pct||0, d.color_hex||'#0B3D6B', d.notes||null, d.contact_name||null, d.contact_phone||null, d.location||null]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -191,8 +191,8 @@ app.put('/api/market/trading/:id', async (req, res) => {
   try {
     const d = req.body;
     const r = await pool.query(
-      `UPDATE trading_offices SET company_name=$1,brand=$2,annual_volume_mt=$3,market_share_pct=$4,color_hex=$5 WHERE id=$6 RETURNING *`,
-      [d.company_name, d.brand||null, d.annual_volume_mt||0, d.market_share_pct||0, d.color_hex||'#0B3D6B', req.params.id]
+      `UPDATE trading_offices SET company_name=$1,brand=$2,annual_volume_mt=$3,market_share_pct=$4,color_hex=$5,notes=$6,contact_name=$7,contact_phone=$8,location=$9 WHERE id=$10 RETURNING *`,
+      [d.company_name, d.brand||null, d.annual_volume_mt||0, d.market_share_pct||0, d.color_hex||'#0B3D6B', d.notes||null, d.contact_name||null, d.contact_phone||null, d.location||null, req.params.id]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -210,8 +210,8 @@ app.post('/api/market/stockists', async (req, res) => {
     const d = req.body;
     const so = +(await pool.query('SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM stockists')).rows[0].n;
     const r = await pool.query(
-      `INSERT INTO stockists (sort_order,category,company_name,location,annual_volume_mt,size_range,remarks,api_status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-      [so, d.category, d.company_name, d.location||null, d.annual_volume_mt||0, d.size_range||null, d.remarks||null, d.api_status||null]
+      `INSERT INTO stockists (sort_order,category,company_name,location,annual_volume_mt,size_range,remarks,api_status,contact_name,contact_phone,website) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [so, d.category, d.company_name, d.location||null, d.annual_volume_mt||0, d.size_range||null, d.remarks||null, d.api_status||null, d.contact_name||null, d.contact_phone||null, d.website||null]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
@@ -220,8 +220,8 @@ app.put('/api/market/stockists/:id', async (req, res) => {
   try {
     const d = req.body;
     const r = await pool.query(
-      `UPDATE stockists SET category=$1,company_name=$2,location=$3,annual_volume_mt=$4,size_range=$5,remarks=$6,api_status=$7 WHERE id=$8 RETURNING *`,
-      [d.category, d.company_name, d.location||null, d.annual_volume_mt||0, d.size_range||null, d.remarks||null, d.api_status||null, req.params.id]
+      `UPDATE stockists SET category=$1,company_name=$2,location=$3,annual_volume_mt=$4,size_range=$5,remarks=$6,api_status=$7,contact_name=$8,contact_phone=$9,website=$10 WHERE id=$11 RETURNING *`,
+      [d.category, d.company_name, d.location||null, d.annual_volume_mt||0, d.size_range||null, d.remarks||null, d.api_status||null, d.contact_name||null, d.contact_phone||null, d.website||null, req.params.id]
     );
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
