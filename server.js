@@ -16,8 +16,13 @@ const USERS = {
   'robin.wijayanto@selarasprima.com': { password: '2510', name: 'Robin',  display: 'Robin'  },
 };
 
-// Simple in-memory session store (survives restarts via DB if needed later)
-const sessions = {};
+// Session store — persist ke file agar tidak hilang saat server restart
+const SESSION_FILE = require('path').join(__dirname, '.sessions.json');
+let sessions = {};
+try { sessions = JSON.parse(require('fs').readFileSync(SESSION_FILE, 'utf8')); } catch(_) {}
+function saveSessions() {
+  try { require('fs').writeFileSync(SESSION_FILE, JSON.stringify(sessions)); } catch(_) {}
+}
 function makeToken() { return crypto.randomBytes(32).toString('hex'); }
 
 // Auth middleware — attach user to req if valid token
@@ -28,6 +33,7 @@ function getUser(req) {
 }
 function requireAuth(req, res, next) {
   const user = getUser(req);
+  process.stderr.write(`[AUTH] ${req.method} ${req.originalUrl} user=${user ? user.name : 'null'}\n`);
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   req.user = user;
   next();
@@ -58,7 +64,38 @@ const pool = new Pool({
 });
 
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+
+// ─── Global request logger (stderr = unbuffered, always visible) ────────────
+app.use((req, res, next) => {
+  if (['POST','PUT','PATCH','DELETE'].includes(req.method)) {
+    process.stderr.write(`[REQ] ${req.method} ${req.originalUrl}\n`);
+  }
+  next();
+});
+
+// Request logger — log semua API mutasi (POST/PUT/PATCH/DELETE)
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  if (['POST','PUT','PATCH','DELETE'].includes(req.method)) {
+    const origJson = res.json.bind(res);
+    res.json = function(body) {
+      const status = res.statusCode;
+      const ts = new Date().toISOString();
+      if (status >= 400) {
+        console.error(`[${ts}] ❌ ${req.method} ${req.url} → ${status}`, body);
+      } else {
+        console.log(`[${ts}] ✅ ${req.method} ${req.url} → ${status}`);
+      }
+      return origJson(body);
+    };
+    console.log(`[${new Date().toISOString()}] ➡  ${req.method} ${req.url}`, JSON.stringify(req.body).substring(0, 300));
+  }
+  next();
+});
+
+app.use(express.static(path.join(__dirname, 'public'), { etag: false, setHeaders: (res, fp) => { if (fp.endsWith('.html') || fp.endsWith('.js')) res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate'); } }));
 
 const ok   = (res, data) => res.json(data);
 const fail = (res, e)    => res.status(500).json({ error: e.message });
@@ -73,6 +110,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
   const token = makeToken();
   sessions[token] = { email, name: user.name, display: user.display };
+  saveSessions();
   await auditLog(pool, sessions[token], 'LOGIN', { email });
   ok(res, { token, name: user.name, display: user.display, email });
 });
@@ -83,6 +121,7 @@ app.post('/api/auth/logout', (req, res) => {
   if (token && sessions[token]) {
     auditLog(pool, sessions[token], 'LOGOUT', {});
     delete sessions[token];
+    saveSessions();
   }
   ok(res, { ok: true });
 });
@@ -381,10 +420,72 @@ function makeExcel(sheets) {
   return Buffer.concat([...parts, ...cdParts, eocd]);
 }
 
+
+// ─── DEBUG ENDPOINT (hapus setelah selesai debug) ─────────────
+app.get('/api/debug/pipeline/:id', async (req, res) => {
+  try {
+    const r = await pool.query(
+      'SELECT id, customer, sales_owner, opportunity_date FROM pipeline_opportunities WHERE id=$1',
+      [parseInt(req.params.id, 10)]
+    );
+    ok(res, r.rows[0] || { error: 'not found' });
+  } catch (e) { fail(res, e); }
+});
+
+// Debug: test UPDATE sales_owner langsung, tanpa field lain
+// Usage: POST /api/debug/pipeline/:id/owner   body: { "sales_owner": "Robin" }
+app.post('/api/debug/pipeline/:id/owner', async (req, res) => {
+  try {
+    const id    = parseInt(req.params.id, 10);
+    const owner = req.body.sales_owner;
+    console.log('[DEBUG owner] id=%s owner=%s', id, owner);
+
+    // Cek kolom yang ada di tabel dulu
+    const cols = await pool.query(`
+      SELECT column_name, data_type, is_nullable, column_default,
+             generation_expression
+      FROM information_schema.columns
+      WHERE table_name = 'pipeline_opportunities'
+      ORDER BY ordinal_position
+    `);
+
+    // Cek constraints
+    const cons = await pool.query(`
+      SELECT conname, pg_get_constraintdef(oid) AS def
+      FROM pg_constraint
+      WHERE conrelid = 'pipeline_opportunities'::regclass
+    `);
+
+    // Coba UPDATE langsung
+    let updateResult = null;
+    let updateError  = null;
+    try {
+      const u = await pool.query(
+        'UPDATE pipeline_opportunities SET sales_owner=$1 WHERE id=$2 RETURNING id, sales_owner',
+        [owner, id]
+      );
+      updateResult = u.rows[0];
+    } catch (ue) {
+      updateError = ue.message;
+    }
+
+    ok(res, {
+      columns:       cols.rows,
+      constraints:   cons.rows,
+      update_result: updateResult,
+      update_error:  updateError,
+    });
+  } catch (e) { fail(res, e); }
+});
+
 // ─── HEALTH ───────────────────────────────────────────────────
 app.get('/api/health', async (req, res) => {
   try { await pool.query('SELECT 1'); ok(res, { status: 'ok' }); }
   catch (e) { fail(res, e); }
+});
+
+app.get('/api/version', (req, res) => {
+  res.json({ version: 'FIX-ROBIN-v3', built: '2026-04-16', fix: 'PUT pipeline - removed action column from query' });
 });
 
 app.get('/api/db-status', async (req, res) => {
@@ -688,7 +789,7 @@ app.get('/api/pipeline', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-app.post('/api/pipeline', async (req, res) => {
+app.post('/api/pipeline', requireAuth, async (req, res) => {
   try {
     const d = req.body;
     const close = d.probability_pct > 0
@@ -708,30 +809,47 @@ app.post('/api/pipeline', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-app.put('/api/pipeline/:id', async (req, res) => {
+app.put('/api/pipeline/:id', requireAuth, async (req, res) => {
   try {
-    const d = req.body;
+    const d  = req.body;
+    const id = parseInt(req.params.id, 10);
+    console.log('[PUT /pipeline] id=%s sales_owner=%s', id, d.sales_owner);
+
+    // Cek dulu apakah row ada
+    const check = await pool.query('SELECT id FROM pipeline_opportunities WHERE id=$1', [id]);
+    if (!check.rows.length) {
+      console.error('[PUT /pipeline] Row id=%s NOT FOUND in DB', id);
+      return res.status(404).json({ error: 'Pipeline opportunity not found: ' + id });
+    }
+
     const close = d.probability_pct > 0
       ? new Date(new Date(d.opportunity_date).getTime() + 120*86400000).toISOString().split('T')[0]
       : new Date().toISOString().split('T')[0];
+
+    // NOTE: kolom 'action' TIDAK diupdate di sini — action pipeline dikelola
+    // secara terpisah via PATCH /api/pipeline/:id/action (inline di tabel)
     const r = await pool.query(
       `UPDATE pipeline_opportunities SET
          opportunity_date=$1,customer=$2,location=$3,product=$4,volume_kg=$5,source=$6,
          buying_price_kg=$7,selling_price_kg=$8,transport=$9,financing=$10,
          payment_term=$11,stage=$12,probability_pct=$13,expected_close_date=$14,
-         sales_owner=$15,notes=$16,attachment=$17,
-         action = CASE WHEN $18::text IS NOT NULL THEN $18::varchar(50) ELSE action END
-       WHERE id=$19 RETURNING *`,
+         sales_owner=$15,notes=$16,attachment=$17
+       WHERE id=$18 RETURNING *`,
       [d.opportunity_date,d.customer,d.location,d.product,d.volume_kg,d.source,
        d.buying_price_kg,d.selling_price_kg,d.transport||0,d.financing||0,
        d.payment_term,d.stage,d.probability_pct,close,d.sales_owner,d.notes,d.attachment||null,
-       d.action !== undefined ? (d.action||null) : null, req.params.id]
+       id]
     );
+
+    console.log('[PUT /pipeline] Updated row sales_owner=%s', r.rows[0]?.sales_owner);
     ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
+  } catch (e) {
+    console.error('[PUT /pipeline] ERROR:', e.message);
+    fail(res, e);
+  }
 });
 
-app.delete('/api/pipeline/:id', async (req, res) => {
+app.delete('/api/pipeline/:id', requireAuth, async (req, res) => {
   try {
     await pool.query('DELETE FROM pipeline_opportunities WHERE id=$1', [req.params.id]);
     ok(res, { ok: true });
@@ -739,7 +857,7 @@ app.delete('/api/pipeline/:id', async (req, res) => {
 });
 
 // PATCH — inline update single field (action)
-app.patch('/api/pipeline/:id/action', async (req, res) => {
+app.patch('/api/pipeline/:id/action', requireAuth, async (req, res) => {
   try {
     const { action } = req.body;
     const allowed = ['Follow Up 0-7 days','Follow Up 7-14 days','Follow Up 14-28 days','Follow Up >30 days', null, ''];
@@ -803,59 +921,108 @@ app.get('/api/activities', async (req, res) => {
 app.post('/api/activities', async (req, res) => {
   try {
     const d = req.body;
-    const r = await pool.query(
-      `INSERT INTO sales_activities (activity_date,sales_person,customer_visited,calls_made,meetings,quotations_sent,new_opportunities,deals_closed,notes,execution)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [d.activity_date,d.sales_person,d.customer_visited,d.calls_made||0,d.meetings||0,
-       d.quotations_sent||0,d.new_opportunities||0,d.deals_closed||0,d.notes,d.execution||'Planning']
-    );
+    let r;
+    try {
+      r = await pool.query(
+        `INSERT INTO sales_activities (activity_date,sales_person,customer_visited,calls_made,meetings,quotations_sent,new_opportunities,deals_closed,notes,execution)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        [d.activity_date,d.sales_person,d.customer_visited,d.calls_made||0,d.meetings||0,
+         d.quotations_sent||0,d.new_opportunities||0,d.deals_closed||0,d.notes,d.execution||'Planning']
+      );
+    } catch (colErr) {
+      // Fallback: kolom execution belum ada (migrate_crm_columns.js belum dijalankan)
+      console.warn('[POST /activities] Falling back to base columns:', colErr.message);
+      r = await pool.query(
+        `INSERT INTO sales_activities (activity_date,sales_person,customer_visited,calls_made,meetings,quotations_sent,new_opportunities,deals_closed,notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [d.activity_date,d.sales_person,d.customer_visited,d.calls_made||0,d.meetings||0,
+         d.quotations_sent||0,d.new_opportunities||0,d.deals_closed||0,d.notes]
+      );
+    }
     ok(res, r.rows[0]);
   } catch (e) { fail(res, e); }
 });
 
 app.put('/api/activities/:id', async (req, res) => {
+  const client = await pool.connect();
   try {
     const d  = req.body;
     const id = req.params.id;
 
+    await client.query('BEGIN');
+
     // Ambil data lama untuk diff
-    const old = await pool.query('SELECT * FROM sales_activities WHERE id=$1', [id]);
-    if (!old.rows.length) return fail(res, new Error('Activity not found'));
+    const old = await client.query('SELECT * FROM sales_activities WHERE id=$1', [id]);
+    if (!old.rows.length) {
+      await client.query('ROLLBACK');
+      return fail(res, new Error('Activity not found'));
+    }
     const prev = old.rows[0];
 
-    // Update data
-    const r = await pool.query(
-      `UPDATE sales_activities SET
-         activity_date=$1, sales_person=$2, customer_visited=$3,
-         calls_made=$4, meetings=$5, quotations_sent=$6,
-         new_opportunities=$7, deals_closed=$8, notes=$9,
-         execution=$10, updated_at=NOW(), updated_by=$11
-       WHERE id=$12 RETURNING *`,
-      [d.activity_date, d.sales_person, d.customer_visited,
-       d.calls_made||0, d.meetings||0, d.quotations_sent||0,
-       d.new_opportunities||0, d.deals_closed||0, d.notes,
-       d.execution||'Planning', d.updated_by||null, id]
-    );
+    // Update data — pakai SAVEPOINT agar fallback tetap bisa jalan dalam transaksi
+    // jika kolom execution/updated_at/updated_by belum ada
+    let r;
+    await client.query('SAVEPOINT sp_act_update');
+    try {
+      r = await client.query(
+        `UPDATE sales_activities SET
+           activity_date=$1, sales_person=$2, customer_visited=$3,
+           calls_made=$4, meetings=$5, quotations_sent=$6,
+           new_opportunities=$7, deals_closed=$8, notes=$9,
+           execution=$10, updated_at=NOW(), updated_by=$11
+         WHERE id=$12 RETURNING *`,
+        [d.activity_date, d.sales_person, d.customer_visited,
+         d.calls_made||0, d.meetings||0, d.quotations_sent||0,
+         d.new_opportunities||0, d.deals_closed||0, d.notes,
+         d.execution||'Planning', d.updated_by||null, id]
+      );
+      await client.query('RELEASE SAVEPOINT sp_act_update');
+    } catch (colErr) {
+      // Fallback: kolom execution/updated_at/updated_by belum ada
+      await client.query('ROLLBACK TO SAVEPOINT sp_act_update');
+      console.warn('[PUT /activities] Falling back to base columns:', colErr.message);
+      r = await client.query(
+        `UPDATE sales_activities SET
+           activity_date=$1, sales_person=$2, customer_visited=$3,
+           calls_made=$4, meetings=$5, quotations_sent=$6,
+           new_opportunities=$7, deals_closed=$8, notes=$9
+         WHERE id=$10 RETURNING *`,
+        [d.activity_date, d.sales_person, d.customer_visited,
+         d.calls_made||0, d.meetings||0, d.quotations_sent||0,
+         d.new_opportunities||0, d.deals_closed||0, d.notes, id]
+      );
+      await client.query('RELEASE SAVEPOINT sp_act_update');
+    }
 
-    // Hitung field changes (diff)
-    const fields = ['activity_date','sales_person','customer_visited','calls_made','meetings',
-                    'quotations_sent','new_opportunities','deals_closed','notes','execution'];
-    const changes = {};
-    fields.forEach(f => {
-      const oldVal = prev[f] !== null && prev[f] !== undefined ? String(prev[f]).substring(0,10) === prev[f]?.toISOString?.()?.substring(0,10) ? String(prev[f]).substring(0,10) : String(prev[f]) : null;
-      const newVal = d[f] !== undefined ? String(d[f] || '') : null;
-      if (String(prev[f]||'') !== String(d[f]||'')) changes[f] = { from: prev[f], to: d[f] };
-    });
+    await client.query('COMMIT');
 
-    // Simpan ke history
-    await pool.query(
-      `INSERT INTO activity_edit_history (activity_id, edited_by, field_changes, snapshot)
-       VALUES ($1,$2,$3,$4)`,
-      [id, d.updated_by||null, JSON.stringify(changes), JSON.stringify(r.rows[0])]
-    );
-
+    // Respond dulu — pastikan client menerima data yang sudah disimpan
     ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
+
+    // Simpan edit history secara fire-and-forget (non-fatal)
+    // Jika tabel activity_edit_history belum ada, error ini tidak mempengaruhi response
+    try {
+      const fields = ['activity_date','sales_person','customer_visited','calls_made','meetings',
+                      'quotations_sent','new_opportunities','deals_closed','notes','execution'];
+      const changes = {};
+      fields.forEach(f => {
+        if (String(prev[f]||'') !== String(d[f]||'')) changes[f] = { from: prev[f], to: d[f] };
+      });
+      await pool.query(
+        `INSERT INTO activity_edit_history (activity_id, edited_by, field_changes, snapshot)
+         VALUES ($1,$2,$3,$4)`,
+        [id, d.updated_by||null, JSON.stringify(changes), JSON.stringify(r.rows[0])]
+      );
+    } catch (histErr) {
+      console.warn('[PUT /activities] History insert skipped (table may not exist):', histErr.message);
+    }
+
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    fail(res, e);
+  } finally {
+    client.release();
+  }
 });
 
 app.get('/api/activities/:id/history', async (req, res) => {
@@ -923,370 +1090,6 @@ app.delete('/api/mro/:id', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
-
-
-// ─── P2: PRODUCT GRADES ───────────────────────────────────────
-app.get('/api/products', async (req, res) => {
-  try {
-    const { category } = req.query;
-    const r = category
-      ? await pool.query('SELECT * FROM product_grades WHERE category=$1 ORDER BY sort_order', [category])
-      : await pool.query('SELECT * FROM product_grades ORDER BY category, sort_order');
-    ok(res, r.rows);
-  } catch (e) { fail(res, e); }
-});
-
-// ─── P3: SALES PIPELINE ───────────────────────────────────────
-// NOTE: Specific sub-routes MUST be declared before the generic GET /api/pipeline
-
-app.get('/api/pipeline/summary', async (req, res) => {
-  try {
-    const r = await pool.query(`
-      SELECT
-        COUNT(*) FILTER (WHERE stage='Quotation')  AS active_deals,
-        COUNT(*) FILTER (WHERE stage='Lost')       AS lost_deals,
-        COALESCE(ROUND(SUM(revenue) FILTER (WHERE stage='Quotation')),0)          AS pipeline_revenue,
-        COALESCE(ROUND(SUM(margin)  FILTER (WHERE stage='Quotation')),0)          AS pipeline_margin,
-        COALESCE(ROUND(AVG(margin_pct) FILTER (WHERE stage='Quotation')*100,2),0) AS avg_margin_pct,
-        COALESCE(ROUND(SUM(revenue) FILTER (WHERE stage='Lost')),0)               AS lost_revenue
-      FROM pipeline_opportunities
-    `);
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.get('/api/pipeline/by-customer', async (req, res) => {
-  try {
-    const r = await pool.query(`
-      SELECT customer,
-             COALESCE(ROUND(SUM(revenue)),0) AS total_revenue,
-             COALESCE(ROUND(SUM(margin)),0)  AS total_margin
-      FROM pipeline_opportunities WHERE stage='Quotation'
-      GROUP BY customer ORDER BY total_revenue DESC
-    `);
-    ok(res, r.rows);
-  } catch (e) { fail(res, e); }
-});
-
-app.get('/api/pipeline/by-payment', async (req, res) => {
-  try {
-    const r = await pool.query(`
-      SELECT payment_term, COALESCE(ROUND(SUM(revenue)),0) AS total_revenue
-      FROM pipeline_opportunities WHERE stage='Quotation'
-      GROUP BY payment_term ORDER BY total_revenue DESC
-    `);
-    ok(res, r.rows);
-  } catch (e) { fail(res, e); }
-});
-
-app.get('/api/pipeline/by-owner', async (req, res) => {
-  try {
-    const r = await pool.query(`
-      SELECT sales_owner,
-             COUNT(*) AS deals,
-             COALESCE(ROUND(SUM(revenue)),0) AS revenue,
-             COALESCE(ROUND(SUM(margin)),0)  AS margin
-      FROM pipeline_opportunities WHERE stage='Quotation'
-      GROUP BY sales_owner ORDER BY revenue DESC
-    `);
-    ok(res, r.rows);
-  } catch (e) { fail(res, e); }
-});
-
-app.get('/api/pipeline/weighted', async (req, res) => {
-  try {
-    const r = await pool.query(`
-      SELECT COALESCE(ROUND(SUM(revenue * probability_pct)),0) AS weighted_pipeline
-      FROM pipeline_opportunities WHERE stage='Quotation'
-    `);
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.get('/api/pipeline', async (req, res) => {
-  try {
-    const { stage, owner, q } = req.query;
-    const where = [], vals = [];
-    let i = 1;
-    if (stage) { where.push(`stage=$${i++}`);       vals.push(stage); }
-    if (owner) { where.push(`sales_owner=$${i++}`); vals.push(owner); }
-    if (q) {
-      where.push(`(LOWER(customer) LIKE $${i} OR LOWER(product) LIKE $${i} OR LOWER(location) LIKE $${i})`);
-      vals.push(`%${q.toLowerCase()}%`);
-    }
-    const sql = `
-      SELECT p.*, ca.action AS company_action
-      FROM pipeline_opportunities p
-      LEFT JOIN crm_accounts ca ON LOWER(TRIM(ca.company)) = LOWER(TRIM(p.customer))
-      ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
-      ORDER BY p.opportunity_date`;
-    ok(res, (await pool.query(sql, vals)).rows);
-  } catch (e) { fail(res, e); }
-});
-
-app.post('/api/pipeline', async (req, res) => {
-  try {
-    const d = req.body;
-    const close = d.probability_pct > 0
-      ? new Date(new Date(d.opportunity_date).getTime() + 120*86400000).toISOString().split('T')[0]
-      : new Date().toISOString().split('T')[0];
-    const r = await pool.query(
-      `INSERT INTO pipeline_opportunities
-         (opportunity_date,customer,location,product,volume_kg,source,
-          buying_price_kg,selling_price_kg,transport,financing,
-          payment_term,stage,probability_pct,expected_close_date,sales_owner,notes,attachment,action)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
-      [d.opportunity_date,d.customer,d.location,d.product,d.volume_kg,d.source,
-       d.buying_price_kg,d.selling_price_kg,d.transport||0,d.financing||0,
-       d.payment_term,d.stage||'Quotation',d.probability_pct||0.6,close,d.sales_owner,d.notes,d.attachment||null,d.action||null]
-    );
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.put('/api/pipeline/:id', async (req, res) => {
-  try {
-    const d = req.body;
-    const close = d.probability_pct > 0
-      ? new Date(new Date(d.opportunity_date).getTime() + 120*86400000).toISOString().split('T')[0]
-      : new Date().toISOString().split('T')[0];
-    const r = await pool.query(
-      `UPDATE pipeline_opportunities SET
-         opportunity_date=$1,customer=$2,location=$3,product=$4,volume_kg=$5,source=$6,
-         buying_price_kg=$7,selling_price_kg=$8,transport=$9,financing=$10,
-         payment_term=$11,stage=$12,probability_pct=$13,expected_close_date=$14,
-         sales_owner=$15,notes=$16,attachment=$17,
-         action = CASE WHEN $18::text IS NOT NULL THEN $18::varchar(50) ELSE action END
-       WHERE id=$19 RETURNING *`,
-      [d.opportunity_date,d.customer,d.location,d.product,d.volume_kg,d.source,
-       d.buying_price_kg,d.selling_price_kg,d.transport||0,d.financing||0,
-       d.payment_term,d.stage,d.probability_pct,close,d.sales_owner,d.notes,d.attachment||null,
-       d.action !== undefined ? (d.action||null) : null, req.params.id]
-    );
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.delete('/api/pipeline/:id', async (req, res) => {
-  try {
-    await pool.query('DELETE FROM pipeline_opportunities WHERE id=$1', [req.params.id]);
-    ok(res, { ok: true });
-  } catch (e) { fail(res, e); }
-});
-
-// PATCH — inline update single field (action)
-app.patch('/api/pipeline/:id/action', async (req, res) => {
-  try {
-    const { action } = req.body;
-    const allowed = ['Follow Up 0-7 days','Follow Up 7-14 days','Follow Up 14-28 days','Follow Up >30 days', null, ''];
-    if (!allowed.includes(action)) { return res.status(400).json({ error: 'Invalid action value' }); }
-    const r = await pool.query(
-      'UPDATE pipeline_opportunities SET action=$1 WHERE id=$2 RETURNING id, action',
-      [action || null, req.params.id]
-    );
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-// ─── P4: CRM ──────────────────────────────────────────────────
-app.get('/api/crm/accounts', async (req, res) => {
-  try {
-    const accounts = (await pool.query('SELECT * FROM crm_accounts ORDER BY sort_order')).rows;
-    const result = [];
-    for (const a of accounts) {
-      const [contacts, sectors, steps, pipe, acts] = await Promise.all([
-        pool.query('SELECT * FROM crm_contacts WHERE account_id=$1 ORDER BY sort_order', [a.id]),
-        pool.query('SELECT * FROM crm_sub_sectors WHERE account_id=$1 ORDER BY sort_order', [a.id]),
-        pool.query('SELECT * FROM crm_next_steps WHERE account_id=$1 ORDER BY sort_order', [a.id]),
-        pool.query(`SELECT COUNT(*) AS total_deals,
-                       COUNT(*) FILTER(WHERE stage='Quotation') AS active_deals,
-                       COUNT(*) FILTER(WHERE stage='Lost')      AS lost_deals,
-                       COALESCE(ROUND(SUM(revenue) FILTER(WHERE stage='Quotation')),0) AS active_revenue,
-                       COALESCE(ROUND(SUM(margin)  FILTER(WHERE stage='Quotation')),0) AS active_margin,
-                       (SELECT action FROM pipeline_opportunities
-                        WHERE customer=$1 AND action IS NOT NULL
-                        ORDER BY opportunity_date DESC LIMIT 1) AS latest_action,
-                       (SELECT opportunity_date FROM pipeline_opportunities
-                        WHERE customer=$1 AND action IS NOT NULL
-                        ORDER BY opportunity_date DESC LIMIT 1) AS latest_action_date
-                    FROM pipeline_opportunities WHERE customer=$1`, [a.company]),
-        pool.query(`SELECT COALESCE(SUM(calls_made),0) AS total_calls,
-                       COALESCE(SUM(meetings),0) AS total_meetings,
-                       COALESCE(SUM(quotations_sent),0) AS total_quotations,
-                       MAX(activity_date) AS last_visit
-                    FROM sales_activities WHERE customer_visited=$1`, [a.company]),
-      ]);
-      result.push({ ...a, contacts: contacts.rows, sub_sectors: sectors.rows, next_steps: steps.rows, pipeline: pipe.rows[0], activity_stats: acts.rows[0] });
-    }
-    ok(res, result);
-  } catch (e) { fail(res, e); }
-});
-
-// ─── P5: SALES ACTIVITY ───────────────────────────────────────
-app.get('/api/activities', async (req, res) => {
-  try {
-    const { from, to, person } = req.query;
-    const where = [], vals = [];
-    let i = 1;
-    if (from)   { where.push(`activity_date >= $${i++}`); vals.push(from); }
-    if (to)     { where.push(`activity_date <= $${i++}`); vals.push(to); }
-    if (person) { where.push(`sales_person = $${i++}`);   vals.push(person); }
-    const sql = `SELECT * FROM sales_activities${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY activity_date DESC`;
-    ok(res, (await pool.query(sql, vals)).rows);
-  } catch (e) { fail(res, e); }
-});
-
-// Get distinct companies that have activities
-app.get('/api/activities/companies', async (req, res) => {
-  try {
-    const r = await pool.query(`
-      SELECT customer_visited AS company,
-             COUNT(*) AS total,
-             COUNT(*) FILTER(WHERE execution='Actual') AS actual_count,
-             MAX(activity_date) AS last_date,
-             array_agg(DISTINCT sales_person) FILTER(WHERE sales_person IS NOT NULL) AS persons
-      FROM sales_activities
-      WHERE customer_visited IS NOT NULL AND customer_visited != ''
-      GROUP BY customer_visited
-      ORDER BY last_date DESC NULLS LAST
-    `);
-    ok(res, r.rows);
-  } catch (e) { fail(res, e); }
-});
-
-// Get activities for a specific company
-app.get('/api/activities/by-company/:company', async (req, res) => {
-  try {
-    const r = await pool.query(
-      `SELECT * FROM sales_activities WHERE customer_visited=$1 ORDER BY activity_date DESC`,
-      [decodeURIComponent(req.params.company)]
-    );
-    ok(res, r.rows);
-  } catch (e) { fail(res, e); }
-});
-
-app.post('/api/activities', async (req, res) => {
-  try {
-    const d = req.body;
-    const r = await pool.query(
-      `INSERT INTO sales_activities (activity_date,sales_person,customer_visited,calls_made,meetings,quotations_sent,new_opportunities,deals_closed,notes,execution)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [d.activity_date,d.sales_person,d.customer_visited,d.calls_made||0,d.meetings||0,
-       d.quotations_sent||0,d.new_opportunities||0,d.deals_closed||0,d.notes,d.execution||'Planning']
-    );
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.put('/api/activities/:id', async (req, res) => {
-  try {
-    const d  = req.body;
-    const id = req.params.id;
-
-    // Ambil data lama untuk diff
-    const old = await pool.query('SELECT * FROM sales_activities WHERE id=$1', [id]);
-    if (!old.rows.length) return fail(res, new Error('Activity not found'));
-    const prev = old.rows[0];
-
-    // Update data
-    const r = await pool.query(
-      `UPDATE sales_activities SET
-         activity_date=$1, sales_person=$2, customer_visited=$3,
-         calls_made=$4, meetings=$5, quotations_sent=$6,
-         new_opportunities=$7, deals_closed=$8, notes=$9,
-         execution=$10, updated_at=NOW(), updated_by=$11
-       WHERE id=$12 RETURNING *`,
-      [d.activity_date, d.sales_person, d.customer_visited,
-       d.calls_made||0, d.meetings||0, d.quotations_sent||0,
-       d.new_opportunities||0, d.deals_closed||0, d.notes,
-       d.execution||'Planning', d.updated_by||null, id]
-    );
-
-    // Hitung field changes (diff)
-    const fields = ['activity_date','sales_person','customer_visited','calls_made','meetings',
-                    'quotations_sent','new_opportunities','deals_closed','notes','execution'];
-    const changes = {};
-    fields.forEach(f => {
-      const oldVal = prev[f] !== null && prev[f] !== undefined ? String(prev[f]).substring(0,10) === prev[f]?.toISOString?.()?.substring(0,10) ? String(prev[f]).substring(0,10) : String(prev[f]) : null;
-      const newVal = d[f] !== undefined ? String(d[f] || '') : null;
-      if (String(prev[f]||'') !== String(d[f]||'')) changes[f] = { from: prev[f], to: d[f] };
-    });
-
-    // Simpan ke history
-    await pool.query(
-      `INSERT INTO activity_edit_history (activity_id, edited_by, field_changes, snapshot)
-       VALUES ($1,$2,$3,$4)`,
-      [id, d.updated_by||null, JSON.stringify(changes), JSON.stringify(r.rows[0])]
-    );
-
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.get('/api/activities/:id/history', async (req, res) => {
-  try {
-    const r = await pool.query(
-      `SELECT id, edited_at, edited_by, field_changes
-       FROM activity_edit_history
-       WHERE activity_id=$1
-       ORDER BY edited_at DESC`,
-      [req.params.id]
-    );
-    ok(res, r.rows);
-  } catch (e) { fail(res, e); }
-});
-
-app.delete('/api/activities/:id', async (req, res) => {
-  try {
-    await pool.query('DELETE FROM sales_activities WHERE id=$1', [req.params.id]);
-    ok(res, { ok: true });
-  } catch (e) { fail(res, e); }
-});
-
-// ─── PX: MRO MODEL ────────────────────────────────────────────
-app.get('/api/mro/summary', async (req, res) => {
-  try {
-    const r = await pool.query('SELECT COUNT(*) AS entries, COALESCE(ROUND(SUM(est_annual_demand_t),2),0) AS total_demand_t FROM mro_models');
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.get('/api/mro', async (req, res) => {
-  try {
-    ok(res, (await pool.query('SELECT *, ROUND(est_annual_demand_t,4) AS est_annual_demand_t FROM mro_models ORDER BY id')).rows);
-  } catch (e) { fail(res, e); }
-});
-
-app.post('/api/mro', async (req, res) => {
-  try {
-    const d = req.body;
-    const r = await pool.query(
-      `INSERT INTO mro_models (customer,site,equipment_type,equipment_qty,wear_part,replacement_cycle_months,plate_weight_kg,notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *, ROUND(est_annual_demand_t,4) AS est_annual_demand_t`,
-      [d.customer,d.site,d.equipment_type,d.equipment_qty||0,d.wear_part,d.replacement_cycle_months||12,d.plate_weight_kg||0,d.notes]
-    );
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.put('/api/mro/:id', async (req, res) => {
-  try {
-    const d = req.body;
-    const r = await pool.query(
-      `UPDATE mro_models SET customer=$1,site=$2,equipment_type=$3,equipment_qty=$4,wear_part=$5,replacement_cycle_months=$6,plate_weight_kg=$7,notes=$8
-       WHERE id=$9 RETURNING *, ROUND(est_annual_demand_t,4) AS est_annual_demand_t`,
-      [d.customer,d.site,d.equipment_type,d.equipment_qty,d.wear_part,d.replacement_cycle_months,d.plate_weight_kg,d.notes,req.params.id]
-    );
-    ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
-});
-
-app.delete('/api/mro/:id', async (req, res) => {
-  try {
-    await pool.query('DELETE FROM mro_models WHERE id=$1', [req.params.id]);
-    ok(res, { ok: true });
-  } catch (e) { fail(res, e); }
-});
 
 
 app.post('/api/crm/accounts', async (req, res) => {
@@ -1337,27 +1140,33 @@ app.post('/api/crm/accounts', async (req, res) => {
 });
 
 app.put('/api/crm/accounts/:id', async (req, res) => {
+  const client = await pool.connect();
   try {
     const d  = req.body;
     const id = req.params.id;
 
+    await client.query('BEGIN');
+
     // Update main account row
-    const r = await pool.query(
+    const r = await client.query(
       `UPDATE crm_accounts
          SET company=$1, idea=$2, subsector=$3, synthesis=$4, nextstep=$5, status=$6, owner=$7
        WHERE id=$8 RETURNING *`,
       [d.company||null, d.idea||null, d.subsector||null, d.synthesis||null,
        d.nextstep||null, d.status||null, d.owner||null, id]
     );
-    if (!r.rows.length) { fail(res, new Error('Account not found')); return; }
+    if (!r.rows.length) {
+      await client.query('ROLLBACK');
+      return fail(res, new Error('Account not found'));
+    }
 
     // Update contacts — delete existing then re-insert
     if (Array.isArray(d.contacts)) {
-      await pool.query('DELETE FROM crm_contacts WHERE account_id=$1', [id]);
+      await client.query('DELETE FROM crm_contacts WHERE account_id=$1', [id]);
       for (let i = 0; i < d.contacts.length; i++) {
         const c = d.contacts[i];
         if (!c.name && !c.phone && !c.email) continue;
-        await pool.query(
+        await client.query(
           'INSERT INTO crm_contacts (account_id,sort_order,name,email,phone,role) VALUES ($1,$2,$3,$4,$5,$6)',
           [id, i+1, c.name||null, c.email||null, c.phone||null, c.role||null]
         );
@@ -1366,9 +1175,9 @@ app.put('/api/crm/accounts/:id', async (req, res) => {
 
     // Update nextstep in crm_next_steps table too (keep in sync)
     if (d.nextstep !== undefined) {
-      await pool.query('DELETE FROM crm_next_steps WHERE account_id=$1', [id]);
+      await client.query('DELETE FROM crm_next_steps WHERE account_id=$1', [id]);
       if (d.nextstep) {
-        await pool.query(
+        await client.query(
           'INSERT INTO crm_next_steps (account_id,sort_order,step_text) VALUES ($1,$2,$3)',
           [id, 1, d.nextstep]
         );
@@ -1377,17 +1186,23 @@ app.put('/api/crm/accounts/:id', async (req, res) => {
 
     // Update subsector in crm_sub_sectors table too (keep in sync)
     if (d.subsector !== undefined) {
-      await pool.query('DELETE FROM crm_sub_sectors WHERE account_id=$1', [id]);
+      await client.query('DELETE FROM crm_sub_sectors WHERE account_id=$1', [id]);
       if (d.subsector) {
-        await pool.query(
+        await client.query(
           'INSERT INTO crm_sub_sectors (account_id,sort_order,sector_name,product_interest) VALUES ($1,$2,$3,$4)',
           [id, 1, d.subsector, d.idea||null]
         );
       }
     }
 
+    await client.query('COMMIT');
     ok(res, r.rows[0]);
-  } catch (e) { fail(res, e); }
+  } catch (e) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    fail(res, e);
+  } finally {
+    client.release();
+  }
 });
 
 app.delete('/api/crm/accounts/:id', async (req, res) => {
@@ -1411,9 +1226,74 @@ app.patch('/api/crm/accounts/:id/action', async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// ─── Catch unmatched API mutations — jangan return HTML untuk PUT/POST/DELETE ─
+app.use((req, res, next) => {
+  if (['PUT','POST','DELETE','PATCH'].includes(req.method)) {
+    process.stderr.write(`[UNMATCHED] ${req.method} ${req.originalUrl}\n`);
+    return res.status(404).json({ error: 'Route not found: ' + req.method + ' ' + req.originalUrl });
+  }
+  next();
+});
+
 // ─── SPA Fallback ─────────────────────────────────────────────
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.listen(port, () => console.log(`Gunung Prisma CRM running on port ${port}`));
+// ─── AUTO-MIGRATION ON STARTUP ────────────────────────────────
+// Memastikan semua kolom & tabel hasil migrate_crm_columns.js selalu ada,
+// bahkan jika migration belum pernah dijalankan secara manual.
+async function ensureSchema() {
+  const migrations = [
+    // sales_activities extra columns
+    `ALTER TABLE sales_activities ADD COLUMN IF NOT EXISTS execution  VARCHAR(20) DEFAULT 'Planning' CHECK (execution IN ('Planning','Actual'))`,
+    `ALTER TABLE sales_activities ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ`,
+    `ALTER TABLE sales_activities ADD COLUMN IF NOT EXISTS updated_by VARCHAR(100)`,
+    // pipeline & crm extra columns
+    `ALTER TABLE pipeline_opportunities ADD COLUMN IF NOT EXISTS attachment VARCHAR(50) CHECK (attachment IN ('Quotation','PO','Payment','Delivery Order','Invoice'))`,
+    `ALTER TABLE pipeline_opportunities ADD COLUMN IF NOT EXISTS action    VARCHAR(50) CHECK (action IN ('Follow Up 0-7 days','Follow Up 7-14 days','Follow Up 14-28 days','Follow Up >30 days'))`,
+    `ALTER TABLE crm_accounts           ADD COLUMN IF NOT EXISTS action    VARCHAR(50) CHECK (action IN ('Follow Up 0-7 days','Follow Up 7-14 days','Follow Up 14-28 days','Follow Up >30 days'))`,
+    `ALTER TABLE crm_accounts           ADD COLUMN IF NOT EXISTS subsector TEXT`,
+    `ALTER TABLE crm_accounts           ADD COLUMN IF NOT EXISTS nextstep  TEXT`,
+    // audit log table
+    `CREATE TABLE IF NOT EXISTS audit_log (
+       id         SERIAL PRIMARY KEY,
+       username   VARCHAR(200),
+       user_name  VARCHAR(100),
+       action     VARCHAR(100),
+       detail     JSONB,
+       logged_at  TIMESTAMPTZ DEFAULT NOW()
+     )`,
+    `CREATE INDEX IF NOT EXISTS audit_log_logged_at_idx ON audit_log(logged_at DESC)`,
+    // activity edit history table
+    `CREATE TABLE IF NOT EXISTS activity_edit_history (
+       id            SERIAL PRIMARY KEY,
+       activity_id   INT NOT NULL REFERENCES sales_activities(id) ON DELETE CASCADE,
+       edited_at     TIMESTAMPTZ DEFAULT NOW(),
+       edited_by     VARCHAR(100),
+       field_changes JSONB,
+       snapshot      JSONB
+     )`,
+    `CREATE INDEX IF NOT EXISTS idx_aeh_activity ON activity_edit_history(activity_id)`,
+  ];
+
+  for (const sql of migrations) {
+    try {
+      await pool.query(sql);
+    } catch (e) {
+      // Ignore "already exists" or constraint conflict errors on CHECK constraints
+      if (!e.message.includes('already exists') && !e.message.includes('multiple primary keys')) {
+        console.warn('[auto-migration] Warning:', e.message.split('\n')[0]);
+      }
+    }
+  }
+  console.log('[auto-migration] Schema check complete');
+}
+
+ensureSchema().then(() => {
+  app.listen(port, () => console.log(`Gunung Prisma CRM running on port ${port}`));
+}).catch(e => {
+  console.error('[auto-migration] Fatal error:', e.message);
+  // Tetap jalankan server meski migration gagal
+  app.listen(port, () => console.log(`Gunung Prisma CRM running on port ${port} (migration skipped)`));
+});

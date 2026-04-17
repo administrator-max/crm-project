@@ -414,7 +414,6 @@
             <option value="Jordan">Jordan</option>
             <option value="Irma">Irma</option>
             <option value="Robin">Robin</option>
-            <option value="Robin">Robin</option>
           </select>
         </div>
         <!-- Supplier: type field -->
@@ -495,7 +494,7 @@
       <span id="pipelineModalTitle">Add Opportunity</span>
       <button class="modal-close" onclick="closePipelineModal()">✕</button>
     </div>
-    <form id="pipelineForm" onsubmit="event.preventDefault(); savePipeline();">
+    <form id="pipelineForm">
       <input type="hidden" id="pipelineFormId">
       <div class="form-grid">
         <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="pf_date" required></div>
@@ -536,9 +535,54 @@
       <div id="pf_margin_preview" style="font-size:12px;color:var(--primary);font-weight:600;margin-top:8px;padding:8px 12px;background:var(--surface2);border-radius:6px;">Enter volume and prices to preview margin</div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" onclick="closePipelineModal()">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save Opportunity</button>
+        <button type="button" class="btn btn-primary" onclick="savePipeline()">Save Opportunity</button>
       </div>
     </form>
+  </div>
+</div>
+
+
+<!-- Copy to Supplier Modal -->
+<div class="modal-overlay" id="ctsModal">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-title">
+      <span>🏭 Copy ke Supplier List</span>
+      <button class="modal-close" onclick="closeCtsModal()">✕</button>
+    </div>
+    <input type="hidden" id="cts_account_id">
+    <div style="background:var(--surface2);padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:12px;color:var(--text-muted);">
+      Data kontak akan disalin dari Customer List. Kamu bisa melengkapi detail lainnya di Supplier List setelah disimpan.
+    </div>
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label">Nama Perusahaan *</label>
+        <input type="text" class="form-input" id="cts_company" placeholder="PT. Nama Perusahaan">
+      </div>
+      <div class="form-group full">
+        <label class="form-label">Supplier Type *</label>
+        <select class="form-select" id="cts_type">
+          <option value="Distributor">🏪 Distributor</option>
+          <option value="Fabricator">🔧 Fabricator</option>
+          <option value="OEM">🏗️ OEM</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Contact Name</label>
+        <input type="text" class="form-input" id="cts_contact_name" placeholder="Nama kontak">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Contact Phone</label>
+        <input type="text" class="form-input" id="cts_contact_phone" placeholder="+62...">
+      </div>
+      <div class="form-group full">
+        <label class="form-label">Notes</label>
+        <textarea class="form-textarea" id="cts_notes" rows="2" placeholder="Catatan tambahan…"></textarea>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-ghost" onclick="closeCtsModal()">Batal</button>
+      <button class="btn btn-primary" onclick="saveCopyToSupplier()">💾 Salin ke Supplier</button>
+    </div>
   </div>
 </div>
 
@@ -550,18 +594,15 @@
       <input type="hidden" id="af_activity_id">
       <input type="hidden" id="af_company">
       <div style="background:var(--surface2);padding:8px 12px;border-radius:8px;margin-bottom:14px;font-size:13px;font-weight:600;" id="af_company_label">—</div>
-      <input type="hidden" id="af_person">
       <div class="form-grid">
         <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="af_date" required></div>
         <div class="form-group"><label class="form-label">Sales Person</label>
-          <!-- Admin (Jordan) sees dropdown; others see read-only display -->
-          <select class="form-select" id="af_person_select" style="display:none;">
+          <select class="form-select" id="af_person" required>
             <option value="">Select…</option>
             <option value="Jordan">Jordan</option>
             <option value="Irma">Irma</option>
             <option value="Robin">Robin</option>
           </select>
-          <div style="padding:9px 12px;background:var(--surface2);border-radius:10px;font-size:13px;font-weight:600;color:var(--primary);" id="af_person_display">—</div>
         </div>
         <div class="form-group"><label class="form-label">Execution</label>
           <select class="form-select" id="af_execution">
@@ -609,7 +650,6 @@
           <select class="form-select" id="iq_owner" required>
             <option value="Jordan">Jordan</option>
             <option value="Irma">Irma</option>
-            <option value="Robin">Robin</option>
             <option value="Robin">Robin</option>
           </select>
         </div>
@@ -781,11 +821,6 @@ function doLogout() {
 }
 
 // ─── EXPORT HELPERS ──────────────────────────────────────────
-function authFetch(url) {
-  var token = localStorage.getItem('crm_token');
-  return fetch(url, { headers: { Authorization: 'Bearer ' + token } });
-}
-
 function exportActivities() {
   var from   = document.getElementById('actFromFilter')  ? document.getElementById('actFromFilter').value  : '';
   var to     = document.getElementById('actToFilter')    ? document.getElementById('actToFilter').value    : '';
@@ -802,7 +837,7 @@ function exportActivities() {
     if (!blob) return;
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'sales_activities_' + new Date().toISOString().slice(0,10) + '.csv';
+    a.download = 'sales_activities_' + new Date().toISOString().slice(0,10) + '.xlsx';
     a.click();
     URL.revokeObjectURL(a.href);
   }).catch(function() { alert('Terjadi kesalahan saat export.'); });
@@ -816,7 +851,7 @@ function exportCustomers() {
     if (!blob) return;
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'customer_list_' + new Date().toISOString().slice(0,10) + '.csv';
+    a.download = 'customer_list_' + new Date().toISOString().slice(0,10) + '.xlsx';
     a.click();
     URL.revokeObjectURL(a.href);
   }).catch(function() { alert('Terjadi kesalahan saat export.'); });

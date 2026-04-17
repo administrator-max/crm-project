@@ -24,10 +24,15 @@ function htm(id, val) { const el = $(id); if (el) el.innerHTML  = val;  }
 function authFetch(url, opts) {
   opts = opts || {};
   opts.headers = opts.headers || {};
+  opts.cache   = 'no-store';  // Selalu fetch dari server, jangan pakai browser cache
   var token = localStorage.getItem('crm_token');
   if (token) opts.headers['Authorization'] = 'Bearer ' + token;
   return fetch(url, opts).then(function(r) {
-    if (r.status === 401) { localStorage.removeItem('crm_token'); location.replace('/login.html'); }
+    if (r.status === 401) {
+      localStorage.removeItem('crm_token');
+      location.replace('/login.html');
+      return Promise.reject(new Error('Session expired — please log in again'));
+    }
     return r;
   });
 }
@@ -719,7 +724,19 @@ function openAddPipeline() {
 function closePipelineModal() { $('pipelineModal').classList.remove('open'); }
 
 async function openEditPipeline(id) {
-  const r = _pipelineData.find(x => x.id === id);
+  // Fetch fresh dari server agar tidak baca data stale dari cache
+  let r = null;
+  try {
+    const fresh = await api('/api/pipeline');
+    r = fresh.find(x => x.id === id);
+    if (r) {
+      // Sync _pipelineData agar konsisten
+      const idx = _pipelineData.findIndex(x => x.id === id);
+      if (idx !== -1) _pipelineData[idx] = r;
+      else _pipelineData.push(r);
+    }
+  } catch (_) {}
+  if (!r) r = _pipelineData.find(x => x.id === id);
   if (!r) return;
   $('pipelineFormId').value     = r.id;
   $('pf_date').value            = fmtDate(r.opportunity_date);
@@ -728,12 +745,12 @@ async function openEditPipeline(id) {
   $('pf_location').value        = r.location || '';
   $('pf_source').value          = r.source   || '';
   $('pf_product').value         = r.product  || '';
-  $('pf_volume_kg').value       = r.volume_kg;
+  $('pf_volume_kg').value       = parseFloat(r.volume_kg)      || 0;
   $('pf_payment_term').value    = r.payment_term || 'CASH';
-  $('pf_buying_price').value    = r.buying_price_kg;
-  $('pf_selling_price').value   = r.selling_price_kg;
-  $('pf_transport').value       = r.transport  || 0;
-  $('pf_financing').value       = r.financing  || 0;
+  $('pf_buying_price').value    = parseFloat(r.buying_price_kg) || 0;
+  $('pf_selling_price').value   = parseFloat(r.selling_price_kg)|| 0;
+  $('pf_transport').value       = parseFloat(r.transport)       || 0;
+  $('pf_financing').value       = parseFloat(r.financing)       || 0;
   $('pf_stage').value           = r.stage;
   $('pf_notes').value           = r.notes || '';
   if ($('pf_attachment')) $('pf_attachment').value = r.attachment || '';
@@ -743,7 +760,27 @@ async function openEditPipeline(id) {
 }
 
 async function savePipeline() {
-  const id   = $('pipelineFormId').value;
+  const id = $('pipelineFormId').value;
+
+  // Manual validation — Save button is type="button" so HTML5 required is bypassed
+  const requiredFields = [
+    ['pf_date',          'Date'],
+    ['pf_customer',      'Customer'],
+    ['pf_product',       'Product'],
+    ['pf_volume_kg',     'Volume (kg)'],
+    ['pf_buying_price',  'Buying Price'],
+    ['pf_selling_price', 'Selling Price'],
+    ['pf_sales_owner',   'Sales Person'],
+  ];
+  for (const [fid, label] of requiredFields) {
+    const el = $(fid);
+    if (!el || !el.value.toString().trim()) {
+      showToast(label + ' is required', 'error');
+      if (el) el.focus();
+      return;
+    }
+  }
+
   const body = {
     opportunity_date:  $('pf_date').value,
     customer:          $('pf_customer').value,
@@ -764,12 +801,43 @@ async function savePipeline() {
     attachment:        $('pf_attachment') ? $('pf_attachment').value || null : null,
     // action TIDAK dikirim dari form modal — diupdate inline di tabel via PATCH
   };
+  console.log('[savePipeline] id:', id, 'sales_owner:', body.sales_owner, 'body:', JSON.stringify(body));
   try {
     const url = id ? '/api/pipeline/' + id : '/api/pipeline';
     const res = await authFetch(url, { method: id ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error('Save failed: ' + res.status);
+    if (!res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) {
+        console.error('[savePipeline] Non-JSON error response:', res.status, ct);
+        throw new Error('Server error ' + res.status + ' — session mungkin expired, coba refresh halaman.');
+      }
+      const errJson = await res.json();
+      console.error('[savePipeline] Error response:', res.status, errJson);
+      throw new Error('Save failed: ' + (errJson.error || res.status));
+    }
+    const ct = res.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) {
+      let preview = '';
+      try { preview = (await res.text()).substring(0, 200); } catch(_) {}
+      console.error('[savePipeline] Expected JSON but got:', ct, 'status:', res.status, 'body preview:', preview);
+      throw new Error('Response tidak valid (status=' + res.status + ', type="' + ct + '"). Coba Ctrl+Shift+R lalu login ulang.');
+    }
+    const saved = await res.json();
+    console.log('[savePipeline] Server confirmed sales_owner:', saved.sales_owner);
+    // Update _pipelineData langsung dari response server (tidak perlu tunggu loadP3)
+    if (id && saved) {
+      const idx = _pipelineData.findIndex(x => x.id === saved.id);
+      if (idx !== -1) _pipelineData[idx] = { ..._pipelineData[idx], ...saved };
+      else _pipelineData.push(saved);
+    }
     closePipelineModal();
-    await loadP3();
+    // Reset filters agar row hasil edit langsung terlihat
+    if ($('ownerFilter')) $('ownerFilter').value = '';
+    if ($('stageFilter')) $('stageFilter').value = '';
+    if ($('pipelineSearch')) $('pipelineSearch').value = '';
+    // Refresh dari DB dulu, baru tampilkan toast konfirmasi
+    filterPipeline(); // optimistic render sementara
+    await loadP3();   // sync data dari DB
     showToast(id ? 'Opportunity updated' : 'Opportunity added');
   } catch (e) { showToast(e.message, 'error'); }
 }
@@ -877,8 +945,9 @@ async function loadP4() {
         + '<span style="font-size:11px;color:var(--text-muted);">' + (a.synthesis||'') + '</span>'
         + badge
         + '</div>'
-        + '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:6px;justify-content:flex-end;">'
+        + '<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;">'
         + '<button onclick="openEditInquiry(' + a.id + ')" style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;color:var(--primary);font-family:DM Sans,sans-serif;">✏️ Edit</button>'
+        + '<button onclick="openCopyToSupplier(' + a.id + ')" style="background:none;border:1px solid #1A7A4A;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;color:#1A7A4A;font-family:DM Sans,sans-serif;" title="Salin ke Supplier List">🏭 Copy to Supplier</button>'
         + '<button onclick="deleteInquiry(' + a.id + ',\'' + a.company.replace(/'/g,"\'") + '\')" style="background:none;border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:11px;font-weight:600;cursor:pointer;color:var(--danger);font-family:DM Sans,sans-serif;">🗑 Delete</button>'
         + '</div>'
         + '</div>'
@@ -922,6 +991,49 @@ async function loadP4() {
     console.error('P4 error:', e);
     htm('crmCards', renderError(e, 'CRM Accounts'));
   }
+}
+
+// ─── COPY CUSTOMER → SUPPLIER ───────────────────────────────────────────
+function openCopyToSupplier(accountId) {
+  var a = (_crmCache || []).find(function(x){ return x.id === accountId; });
+  if (!a) { showToast('Data tidak ditemukan, coba refresh', 'error'); return; }
+  $('cts_account_id').value    = accountId;
+  $('cts_company').value       = a.company || '';
+  $('cts_contact_name').value  = (a.contacts && a.contacts[0]) ? a.contacts[0].name  || '' : '';
+  $('cts_contact_phone').value = (a.contacts && a.contacts[0]) ? a.contacts[0].phone || '' : '';
+  $('cts_notes').value         = a.synthesis || a.nextstep || '';
+  $('cts_type').value          = 'Distributor';
+  $('ctsModal').classList.add('open');
+}
+
+function closeCtsModal() { $('ctsModal').classList.remove('open'); }
+
+async function saveCopyToSupplier() {
+  var company = $('cts_company').value.trim();
+  var type    = $('cts_type').value; // Distributor | Fabricator | OEM
+  var contact = $('cts_contact_name').value.trim();
+  var phone   = $('cts_contact_phone').value.trim();
+  var notes   = $('cts_notes').value.trim();
+  if (!company) { showToast('Nama perusahaan wajib diisi', 'error'); return; }
+  var body = {
+    category:         type,
+    company_name:     company,
+    location:         '',
+    annual_volume_mt: 0,
+    contact_name:     contact,
+    contact_phone:    phone,
+    notes:            notes
+  };
+  try {
+    var res = await authFetch('/api/market/stockists', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error('Gagal menyimpan: ' + res.status);
+    closeCtsModal();
+    showToast('✅ ' + company + ' berhasil disalin ke Supplier List sebagai ' + type);
+  } catch(e) { showToast(e.message, 'error'); }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1236,21 +1348,14 @@ function openAddActivityForCompany(company) {
     var isAdmin = (personName === 'Jordan');
     $('af_activity_id').value = '';
     $('af_company').value     = company;
-    // Toggle: admin gets dropdown, others get read-only display
-    var sel  = $('af_person_select');
-    var disp = $('af_person_display');
-    var hiddenPerson = $('af_person');
-    if (isAdmin) {
-      if (sel)  { sel.style.display  = ''; sel.value = personName; sel.required = true; }
-      if (disp) { disp.style.display = 'none'; }
-      if (hiddenPerson) hiddenPerson.value = '';
-    } else {
-      if (sel)  { sel.style.display  = 'none'; sel.required = false; }
-      if (disp) { disp.style.display = ''; disp.textContent = personName || '—'; }
-      if (hiddenPerson) hiddenPerson.value = personName;
+    var sel = $('af_person');
+    if (sel) {
+      sel.value    = personName;
+      sel.disabled = !isAdmin;  // non-admin: terkunci ke user sendiri
+      sel.style.background = isAdmin ? '' : 'var(--surface2)';
     }
     var lbl = $('af_company_label');
-    if (lbl) lbl.textContent  = '🏢 ' + company;
+    if (lbl) lbl.textContent = '🏢 ' + company;
     if ($('af_execution')) $('af_execution').value = 'Planning';
   }, 0);
   txt('activityModalTitle', 'Add Activity');
@@ -1271,17 +1376,11 @@ function openEditActivity(id) {
   $('af_date').value        = fmtDate(r.activity_date);
   var u_edit = JSON.parse(localStorage.getItem('crm_user') || '{}');
   var isAdminEdit = ((u_edit.name || u_edit.display) === 'Jordan');
-  var sel_e  = $('af_person_select');
-  var disp_e = $('af_person_display');
-  var hiddenPerson_e = $('af_person');
-  if (isAdminEdit) {
-    if (sel_e)  { sel_e.style.display  = ''; sel_e.value = r.sales_person || ''; sel_e.required = true; }
-    if (disp_e) { disp_e.style.display = 'none'; }
-    if (hiddenPerson_e) hiddenPerson_e.value = '';
-  } else {
-    if (sel_e)  { sel_e.style.display  = 'none'; sel_e.required = false; }
-    if (disp_e) { disp_e.style.display = ''; disp_e.textContent = r.sales_person || '—'; }
-    if (hiddenPerson_e) hiddenPerson_e.value = r.sales_person || '';
+  var sel_e = $('af_person');
+  if (sel_e) {
+    sel_e.value    = r.sales_person || '';
+    sel_e.disabled = !isAdminEdit;
+    sel_e.style.background = isAdminEdit ? '' : 'var(--surface2)';
   }
   $('af_calls').value       = r.calls_made || 0;
   $('af_meetings').value    = r.meetings || 0;
@@ -1301,9 +1400,7 @@ async function saveActivity() {
   var company = $('af_company').value;
   var body = {
     activity_date:     $('af_date').value,
-    sales_person:      ($('af_person_select') && $('af_person_select').style.display !== 'none')
-                        ? $('af_person_select').value
-                        : $('af_person').value,
+    sales_person:      $('af_person').value,
     customer_visited:  company,
     calls_made:        parseInt($('af_calls').value)      || 0,
     meetings:          parseInt($('af_meetings').value)   || 0,
@@ -1312,9 +1409,7 @@ async function saveActivity() {
     deals_closed:      parseInt($('af_deals').value)      || 0,
     notes:             $('af_notes').value,
     execution:         $('af_execution') ? $('af_execution').value : 'Planning',
-    updated_by:        ($('af_person_select') && $('af_person_select').style.display !== 'none')
-                        ? $('af_person_select').value
-                        : $('af_person').value,
+    updated_by:        $('af_person').value,
   };
   if (!body.activity_date) {
     showToast('Date is required', 'error'); return;
@@ -1323,12 +1418,17 @@ async function saveActivity() {
     var u2 = JSON.parse(localStorage.getItem('crm_user') || '{}');
     body.sales_person = u2.name || u2.display || '';
     body.updated_by   = body.sales_person;
+    $('af_person').value = body.sales_person;
   }
   try {
     var url = id ? '/api/activities/' + id : '/api/activities';
     var method = id ? 'PUT' : 'POST';
     var res = await authFetch(url, { method: method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error('Save failed: ' + res.status);
+    if (!res.ok) {
+      var msg = 'Save failed: ' + res.status;
+      try { var errJson = await res.json(); msg = errJson.error || msg; } catch(_) {}
+      throw new Error(msg);
+    }
     // Add company to list if not there
     if (company && !_companyList.includes(company)) _companyList.push(company);
     closeActivityModal();
