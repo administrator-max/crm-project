@@ -11,9 +11,8 @@ const crypto  = require('crypto');
 
 // ─── USERS (hardcoded) ────────────────────────────────────────
 const USERS = {
-  'jordan.suharto@selarasprima.com':  { password: '2508', name: 'Jordan', display: 'Jordan' },
-  'irma.chairani@selarasprima.com':   { password: '2509', name: 'Irma',   display: 'Irma'   },
-  'robin.wijayanto@selarasprima.com': { password: '2510', name: 'Robin',  display: 'Robin'  },
+  'irma.chairani@selarasprima.com':   { password: '2509', name: 'Irma',   display: 'Irma',   role: 'admin' },
+  'angely.setiawan@gunungprisma.com': { password: '2511', name: 'Angely', display: 'Angely', role: 'admin' },
 };
 
 // Session store — persist ke file agar tidak hilang saat server restart
@@ -35,6 +34,16 @@ function requireAuth(req, res, next) {
   const user = getUser(req);
   process.stderr.write(`[AUTH] ${req.method} ${req.originalUrl} user=${user ? user.name : 'null'}\n`);
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  req.user = user;
+  next();
+}
+
+// Master-admin gate — hanya user dengan role 'admin' yang boleh lewat
+function requireAdmin(req, res, next) {
+  const user = getUser(req);
+  process.stderr.write(`[ADMIN] ${req.method} ${req.originalUrl} user=${user ? user.name : 'null'} role=${user ? user.role : '-'}\n`);
+  if (!user) return res.status(401).json({ error: 'Unauthorized' });
+  if (user.role !== 'admin') return res.status(403).json({ error: 'Forbidden — master admin only' });
   req.user = user;
   next();
 }
@@ -109,10 +118,10 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(401).json({ error: 'Email atau password salah.' });
   }
   const token = makeToken();
-  sessions[token] = { email, name: user.name, display: user.display };
+  sessions[token] = { email, name: user.name, display: user.display, role: user.role || 'user' };
   saveSessions();
   await auditLog(pool, sessions[token], 'LOGIN', { email });
-  ok(res, { token, name: user.name, display: user.display, email });
+  ok(res, { token, name: user.name, display: user.display, email, role: user.role || 'user' });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -133,7 +142,7 @@ app.get('/api/auth/me', (req, res) => {
 });
 
 // ─── AUDIT LOG READ ───────────────────────────────────────────
-app.get('/api/audit-log', requireAuth, async (req, res) => {
+app.get('/api/audit-log', requireAdmin, async (req, res) => {
   try {
     const { from, to, user: uq } = req.query;
     const where = [], vals = [];

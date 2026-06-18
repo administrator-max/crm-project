@@ -21,7 +21,7 @@ const checks = [
   { label: 'Export Excel endpoint',     pattern: "app.get('/api/export/activities'" },
   { label: 'makeExcel function',        pattern: 'function makeExcel(' },
   { label: 'No duplicate P3 section',   pattern: null }, // special check
-  { label: 'Robin in USERS',            pattern: "robin.wijayanto@selarasprima.com" },
+  { label: 'Angely in USERS',           pattern: "angely.setiawan@gunungprisma.com" },
 ];
 
 let allOk = true;
