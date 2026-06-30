@@ -60,8 +60,14 @@ crm_project/
 ## ARSITEKTUR BACKEND (`server.js`)
 
 Urutan dalam file:
-1. **USERS** — hardcoded (3 user: Jordan, Irma, Robin). Password 4-digit. Tidak ada hashing.
-2. **Session** — token random hex, disimpan ke `.sessions.json`. `requireAuth` middleware cek `Authorization: Bearer <token>`.
+1. **Users** — sumber kebenaran = tabel DB `app_users` (email, password, name, display, role).
+   `SEED_USERS` (hardcoded di `server.js`) hanya dipakai **sekali** untuk mengisi tabel saat
+   masih kosong (lihat `ensureSchema()`). Password plaintext, tanpa hashing. Login membaca DB
+   (fallback ke `SEED_USERS` bila DB error). Role: `admin` / `user` / `observer`.
+   Tambah/hapus user dilakukan lewat **UI admin** (tombol ⚙️ di header) → endpoint `/api/users`.
+2. **Session** — token random hex, disimpan ke `.sessions.json`. `requireAuth` cek
+   `Authorization: Bearer <token>`. `requireAdmin` tambahan: hanya role `admin`.
+   Guard global menolak semua operasi tulis untuk role `observer` (read-only).
 3. **auditLog()** — fire-and-forget insert ke tabel `audit_log` (non-fatal jika tabel belum ada).
 4. **Middleware** — JSON parser, no-cache header untuk `/api`, request logger ke stderr.
 5. **Routes** (prefix `/api`): auth, audit-log, export, debug, health/version/db-status, market (P1 + CRUD), products (P2), pipeline (P3), crm (P4), activities (P5), mro (PX).
@@ -106,7 +112,8 @@ Dibaca dari `.env` (via dotenv). **Tidak ada hardcode kredensial DB.**
 | `PGHOST` `PGDATABASE` `PGUSER` `PGPASSWORD` | koneksi Neon Postgres (port 5432, SSL) |
 | `PORT` | port HTTP (default 3000) |
 
-⚠️ `USERS` (login app) di-hardcode di `server.js`, bukan di env.
+⚠️ User login app disimpan di tabel DB `app_users` (di-seed sekali dari `SEED_USERS` di
+`server.js`). Dikelola via UI admin (⚙️). Bukan di env. Password masih plaintext.
 
 ---
 

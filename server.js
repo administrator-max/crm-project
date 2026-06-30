@@ -10,10 +10,14 @@ const path    = require('path');
 const crypto  = require('crypto');
 
 // ─── USERS (hardcoded) ────────────────────────────────────────
-// role: 'admin'    → akses penuh + endpoint admin (mis. audit-log)
+// role: 'admin'    → akses penuh + endpoint admin (audit-log, kelola user)
 // role: 'user'     → bisa lihat & ubah data (default bila role tak diset)
 // role: 'observer' → read-only; SEMUA operasi tulis (POST/PUT/PATCH/DELETE) ditolak
-const USERS = {
+//
+// CATATAN: ini hanya SEED awal. Sumber kebenaran login = tabel `app_users` di DB.
+// Daftar ini dipakai sekali untuk mengisi tabel saat kosong (lihat ensureSchema()).
+// Setelah itu, tambah/hapus user dilakukan lewat UI admin (⚙️ di header).
+const SEED_USERS = {
   'irma.chairani@selarasprima.com':    { password: '2509', name: 'Irma',          display: 'Irma',          role: 'admin'    },
   'angely.setiawan@gunungprisma.com':  { password: '2511', name: 'Angely',        display: 'Angely',        role: 'admin'    },
   'jessica.nathania@gunungprisma.com': { password: '2401', name: 'Jessica',       display: 'Jessica',       role: 'observer' },
@@ -133,15 +137,22 @@ app.use((req, res, next) => {
 // ─── AUTH ─────────────────────────────────────────────────────
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {};
-  const user = USERS[email];
+  let user = null;
+  try {
+    const r = await pool.query('SELECT * FROM app_users WHERE LOWER(email)=LOWER($1)', [String(email||'').trim()]);
+    user = r.rows[0] || null;
+  } catch (e) {
+    // Fallback ke SEED_USERS bila DB/tabel bermasalah, agar admin tetap bisa masuk
+    user = SEED_USERS[email] ? { email, ...SEED_USERS[email] } : null;
+  }
   if (!user || user.password !== String(password)) {
     return res.status(401).json({ error: 'Email atau password salah.' });
   }
   const token = makeToken();
-  sessions[token] = { email, name: user.name, display: user.display, role: user.role || 'user' };
+  sessions[token] = { email: user.email || email, name: user.name, display: user.display, role: user.role || 'user' };
   saveSessions();
-  await auditLog(pool, sessions[token], 'LOGIN', { email });
-  ok(res, { token, name: user.name, display: user.display, email, role: user.role || 'user' });
+  await auditLog(pool, sessions[token], 'LOGIN', { email: user.email || email });
+  ok(res, { token, name: user.name, display: user.display, email: user.email || email, role: user.role || 'user' });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -159,6 +170,69 @@ app.get('/api/auth/me', (req, res) => {
   const user = getUser(req);
   if (!user) return res.status(401).json({ error: 'Unauthorized' });
   ok(res, user);
+});
+
+// ─── USER MANAGEMENT (admin only) ─────────────────────────────
+const VALID_ROLES = ['admin','user','observer'];
+
+// List semua user (tanpa password)
+app.get('/api/users', requireAdmin, async (req, res) => {
+  try {
+    const r = await pool.query('SELECT email,name,display,role,created_at FROM app_users ORDER BY role, name');
+    ok(res, r.rows);
+  } catch (e) { fail(res, e); }
+});
+
+// Tambah user baru
+app.post('/api/users', requireAdmin, async (req, res) => {
+  try {
+    const d = req.body || {};
+    const email = String(d.email||'').trim().toLowerCase();
+    const password = String(d.password||'').trim();
+    const name = String(d.name||'').trim();
+    const display = String(d.display||d.name||'').trim();
+    const role = VALID_ROLES.includes(d.role) ? d.role : 'user';
+    if (!email || !email.includes('@')) return res.status(400).json({ error: 'Email tidak valid.' });
+    if (!password) return res.status(400).json({ error: 'Password wajib diisi.' });
+    if (!name)     return res.status(400).json({ error: 'Nama wajib diisi.' });
+
+    const exist = await pool.query('SELECT 1 FROM app_users WHERE LOWER(email)=$1', [email]);
+    if (exist.rows.length) return res.status(409).json({ error: 'Email sudah terdaftar.' });
+
+    const r = await pool.query(
+      `INSERT INTO app_users (email,password,name,display,role)
+       VALUES ($1,$2,$3,$4,$5) RETURNING email,name,display,role,created_at`,
+      [email, password, name, display, role]
+    );
+    await auditLog(pool, req.user, 'USER_ADD', { email, role });
+    ok(res, r.rows[0]);
+  } catch (e) { fail(res, e); }
+});
+
+// Hapus user — proteksi: tak boleh hapus diri sendiri / admin terakhir
+app.delete('/api/users/:email', requireAdmin, async (req, res) => {
+  try {
+    const email = String(req.params.email||'').trim().toLowerCase();
+    if (email === String(req.user.email||'').toLowerCase()) {
+      return res.status(400).json({ error: 'Tidak bisa menghapus akun Anda sendiri.' });
+    }
+    const target = await pool.query('SELECT role FROM app_users WHERE LOWER(email)=$1', [email]);
+    if (!target.rows.length) return res.status(404).json({ error: 'User tidak ditemukan.' });
+
+    if (target.rows[0].role === 'admin') {
+      const admins = await pool.query("SELECT COUNT(*)::int AS n FROM app_users WHERE role='admin'");
+      if (admins.rows[0].n <= 1) return res.status(400).json({ error: 'Tidak bisa menghapus admin terakhir.' });
+    }
+
+    await pool.query('DELETE FROM app_users WHERE LOWER(email)=$1', [email]);
+    // Cabut sesi aktif user tsb agar langsung kehilangan akses
+    for (const [tok, s] of Object.entries(sessions)) {
+      if (String(s.email||'').toLowerCase() === email) delete sessions[tok];
+    }
+    saveSessions();
+    await auditLog(pool, req.user, 'USER_REMOVE', { email });
+    ok(res, { ok: true });
+  } catch (e) { fail(res, e); }
 });
 
 // ─── AUDIT LOG READ ───────────────────────────────────────────
@@ -1304,6 +1378,15 @@ async function ensureSchema() {
        snapshot      JSONB
      )`,
     `CREATE INDEX IF NOT EXISTS idx_aeh_activity ON activity_edit_history(activity_id)`,
+    // app users table (source of truth untuk login & user management)
+    `CREATE TABLE IF NOT EXISTS app_users (
+       email      VARCHAR(200) PRIMARY KEY,
+       password   VARCHAR(100) NOT NULL,
+       name       VARCHAR(100) NOT NULL,
+       display    VARCHAR(100) NOT NULL,
+       role       VARCHAR(20)  NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user','observer')),
+       created_at TIMESTAMPTZ  DEFAULT NOW()
+     )`,
   ];
 
   for (const sql of migrations) {
@@ -1316,6 +1399,25 @@ async function ensureSchema() {
       }
     }
   }
+
+  // Seed app_users dari daftar hardcoded SEED_USERS bila tabel masih kosong
+  // (sekali jalan — setelah ini, sumber kebenaran = tabel DB, dikelola lewat UI admin)
+  try {
+    const c = await pool.query('SELECT COUNT(*)::int AS n FROM app_users');
+    if (c.rows[0].n === 0) {
+      for (const [email, u] of Object.entries(SEED_USERS)) {
+        await pool.query(
+          `INSERT INTO app_users (email,password,name,display,role)
+           VALUES ($1,$2,$3,$4,$5) ON CONFLICT (email) DO NOTHING`,
+          [email, u.password, u.name, u.display, u.role || 'user']
+        );
+      }
+      console.log('[auto-migration] Seeded app_users from SEED_USERS:', Object.keys(SEED_USERS).length);
+    }
+  } catch (e) {
+    console.warn('[auto-migration] app_users seed skipped:', e.message.split('\n')[0]);
+  }
+
   console.log('[auto-migration] Schema check complete');
 }
 

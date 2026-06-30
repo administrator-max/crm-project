@@ -1989,3 +1989,130 @@ document.addEventListener('DOMContentLoaded', function () {
   // Load first page
   loadP1();
 });
+
+// ═══════════════════════════════════════════════════════════════
+// USER MANAGEMENT (admin only) — modal ⚙️ di header
+// Dibangun dengan DOM API (createElement/textContent), tanpa innerHTML.
+// ═══════════════════════════════════════════════════════════════
+var ROLE_COLOR = {
+  admin:    { bg: '#0B3D6B', fg: '#fff' },
+  user:     { bg: '#1A7F7A', fg: '#fff' },
+  observer: { bg: '#E8A020', fg: '#1b1b1b' },
+};
+
+function _elDiv(styleText) { var d = document.createElement('div'); if (styleText) d.style.cssText = styleText; return d; }
+
+function _roleBadge(role) {
+  var c = ROLE_COLOR[role] || { bg: '#8EA0B8', fg: '#fff' };
+  var s = document.createElement('span');
+  s.textContent = String(role || '').toUpperCase();
+  s.style.cssText = 'background:' + c.bg + ';color:' + c.fg + ';font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;';
+  return s;
+}
+
+function _setLoading(el) {
+  el.replaceChildren();
+  var wrap = _elDiv(); wrap.className = 'loader-wrap';
+  var l = document.createElement('div'); l.className = 'loader';
+  wrap.appendChild(l); el.appendChild(wrap);
+}
+
+function openUserModal() {
+  $('userModal').classList.add('open');
+  loadUsers();
+}
+function closeUserModal() {
+  $('userModal').classList.remove('open');
+  var m = $('uf_msg'); if (m) m.textContent = '';
+}
+
+async function loadUsers() {
+  var body = $('userListBody');
+  _setLoading(body);
+  try {
+    const rows = await api('/api/users');
+    var me = JSON.parse(localStorage.getItem('crm_user') || '{}');
+    var adminCount = rows.filter(function (u) { return u.role === 'admin'; }).length;
+    body.replaceChildren();
+    if (!rows.length) {
+      var empty = _elDiv('color:var(--text-muted);font-size:13px;');
+      empty.textContent = 'Belum ada user.'; body.appendChild(empty); return;
+    }
+    rows.forEach(function (u) {
+      var isSelf = (String(u.email).toLowerCase() === String(me.email || '').toLowerCase());
+      var lastAdmin = (u.role === 'admin' && adminCount <= 1);
+      var blocked = isSelf || lastAdmin;
+
+      var row = _elDiv('display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);');
+
+      var info = _elDiv('flex:1;min-width:0;');
+      var nm = _elDiv('font-size:13px;font-weight:600;color:var(--text-primary);');
+      nm.textContent = u.name + (isSelf ? '  (Anda)' : '');
+      var em = _elDiv('font-size:11px;color:var(--text-muted);');
+      em.textContent = u.email;
+      info.appendChild(nm); info.appendChild(em);
+
+      var badgeWrap = _elDiv(); badgeWrap.appendChild(_roleBadge(u.role));
+
+      var btn = document.createElement('button');
+      btn.textContent = 'Hapus';
+      if (blocked) {
+        btn.disabled = true;
+        btn.title = isSelf ? 'Akun Anda sendiri' : 'Admin terakhir tidak dapat dihapus';
+        btn.style.cssText = 'background:var(--surface2);border:1px solid var(--border);color:var(--text-muted);border-radius:6px;padding:4px 10px;font-size:12px;cursor:not-allowed;';
+      } else {
+        btn.style.cssText = 'background:#fff;border:1px solid var(--danger);color:var(--danger);border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;font-weight:600;';
+        btn.addEventListener('click', function () { removeUser(u.email, u.display || u.name); });
+      }
+
+      row.appendChild(info); row.appendChild(badgeWrap); row.appendChild(btn);
+      body.appendChild(row);
+    });
+  } catch (e) {
+    body.replaceChildren();
+    var err = _elDiv('color:var(--danger);font-size:13px;');
+    err.textContent = 'Gagal memuat user: ' + e.message;
+    body.appendChild(err);
+  }
+}
+
+async function addUser() {
+  var msg = $('uf_msg');
+  var payload = {
+    name:     ($('uf_name').value || '').trim(),
+    email:    ($('uf_email').value || '').trim(),
+    password: ($('uf_password').value || '').trim(),
+    role:     $('uf_role').value,
+  };
+  if (!payload.name || !payload.email || !payload.password) {
+    msg.style.color = 'var(--danger)'; msg.textContent = 'Nama, email, dan password wajib diisi.'; return;
+  }
+  try {
+    const r = await authFetch('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    msg.style.color = 'var(--success)'; msg.textContent = 'User ' + payload.name + ' berhasil ditambahkan.';
+    $('uf_name').value = ''; $('uf_email').value = ''; $('uf_password').value = ''; $('uf_role').value = 'user';
+    showToast('User ditambahkan');
+    loadUsers();
+  } catch (e) {
+    msg.style.color = 'var(--danger)'; msg.textContent = e.message;
+  }
+}
+
+async function removeUser(email, label) {
+  if (!confirm('Hapus user "' + label + '" (' + email + ')? Akses login-nya akan dicabut.')) return;
+  try {
+    const r = await authFetch('/api/users/' + encodeURIComponent(email), { method: 'DELETE' });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    showToast('User dihapus');
+    loadUsers();
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+}

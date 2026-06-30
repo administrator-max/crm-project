@@ -30,6 +30,7 @@
     <div class="blive"><span class="dot"></span>Live</div>
     <div id="userBadge" style="display:flex;align-items:center;gap:8px;background:rgba(255,255,255,0.12);border-radius:10px;padding:5px 12px;">
       <span style="font-size:13px;font-weight:600;color:#fff;" id="userBadgeName">—</span>
+      <button id="adminSettingsBtn" onclick="openUserModal()" title="Kelola User" style="display:none;background:rgba(255,255,255,0.2);border:none;border-radius:7px;color:#fff;cursor:pointer;font-size:13px;line-height:1;padding:4px 8px;font-family:DM Sans,sans-serif;">⚙️</button>
       <button onclick="doLogout()" title="Logout" style="background:rgba(255,255,255,0.2);border:none;border-radius:7px;color:#fff;cursor:pointer;font-size:11px;font-weight:600;padding:3px 8px;font-family:DM Sans,sans-serif;">Logout</button>
     </div>
   </div>
@@ -501,6 +502,42 @@
      MODALS
 ═══════════════════════════════════ -->
 
+<!-- User Management Modal (admin only) -->
+<div class="modal-overlay" id="userModal">
+  <div class="modal">
+    <div class="modal-title">
+      <span>⚙️ Kelola User</span>
+      <button class="modal-close" onclick="closeUserModal()">✕</button>
+    </div>
+
+    <div style="font-size:12px;font-weight:700;color:var(--text-secondary);margin:4px 0 8px;">DAFTAR USER</div>
+    <div id="userListBody" style="margin-bottom:18px;">
+      <div class="loader-wrap"><div class="loader"></div></div>
+    </div>
+
+    <div style="font-size:12px;font-weight:700;color:var(--text-secondary);margin:4px 0 8px;border-top:1px solid var(--border);padding-top:14px;">TAMBAH USER BARU</div>
+    <form id="userAddForm" onsubmit="return false;">
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label">Nama *</label><input type="text" class="form-input" id="uf_name" placeholder="mis. Budi" required></div>
+        <div class="form-group"><label class="form-label">Email *</label><input type="email" class="form-input" id="uf_email" placeholder="budi@gunungprisma.com" required></div>
+        <div class="form-group"><label class="form-label">Password *</label><input type="text" class="form-input" id="uf_password" placeholder="mis. 2512" required></div>
+        <div class="form-group"><label class="form-label">Role *</label>
+          <select class="form-select" id="uf_role">
+            <option value="user">User (bisa edit)</option>
+            <option value="admin">Admin (akses penuh + kelola user)</option>
+            <option value="observer">Observer (read-only)</option>
+          </select>
+        </div>
+      </div>
+      <div id="uf_msg" style="font-size:12px;font-weight:600;margin-top:6px;min-height:16px;"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeUserModal()">Tutup</button>
+        <button type="button" class="btn btn-primary" onclick="addUser()">+ Tambah User</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Pipeline Modal -->
 <div class="modal-overlay" id="pipelineModal">
   <div class="modal">
@@ -825,6 +862,8 @@
       cu.role = me.role; cu.name = me.name; cu.display = me.display; cu.email = me.email;
       localStorage.setItem('crm_user', JSON.stringify(cu));
       if (me.role === 'observer') applyObserverMode();
+      var sb = document.getElementById('adminSettingsBtn');
+      if (sb) sb.style.display = (me.role === 'admin') ? '' : 'none';
     })
     .catch(function() { location.replace('/login.html'); });
   var u = JSON.parse(localStorage.getItem('crm_user') || '{}');
