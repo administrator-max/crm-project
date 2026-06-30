@@ -1986,6 +1986,9 @@ document.addEventListener('DOMContentLoaded', function () {
     })
     .catch(function () {});
 
+  // Isi dropdown sales person dari user aktif (kecuali observer)
+  loadSalesPersons();
+
   // Load first page
   loadP1();
 });
@@ -2099,6 +2102,7 @@ async function addUser() {
     $('uf_name').value = ''; $('uf_email').value = ''; $('uf_password').value = ''; $('uf_role').value = 'user';
     showToast('User ditambahkan');
     loadUsers();
+    loadSalesPersons();  // segarkan dropdown sales person
   } catch (e) {
     msg.style.color = 'var(--danger)'; msg.textContent = e.message;
   }
@@ -2112,7 +2116,47 @@ async function removeUser(email, label) {
     if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
     showToast('User dihapus');
     loadUsers();
+    loadSalesPersons();  // segarkan dropdown sales person
   } catch (e) {
     showToast(e.message, 'error');
   }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SALES PERSON DROPDOWNS — diisi dari user aktif (kecuali observer)
+// ═══════════════════════════════════════════════════════════════
+var _salesPersons = [];
+
+// Isi satu <select>. placeholderText != null → tambahkan opsi kosong di atas.
+// Nilai terpilih sebelumnya dipertahankan bila masih ada di daftar.
+function _fillPersonSelect(id, persons, placeholderText) {
+  var sel = document.getElementById(id);
+  if (!sel) return;
+  var prev = sel.value;
+  sel.replaceChildren();
+  if (placeholderText != null) {
+    var ph = document.createElement('option');
+    ph.value = ''; ph.textContent = placeholderText;
+    sel.appendChild(ph);
+  }
+  persons.forEach(function (p) {
+    var o = document.createElement('option');
+    o.value = p; o.textContent = p;
+    sel.appendChild(o);
+  });
+  if (prev && persons.indexOf(prev) >= 0) sel.value = prev;
+}
+
+async function loadSalesPersons() {
+  try {
+    _salesPersons = await api('/api/sales-persons');
+  } catch (e) {
+    _salesPersons = [];
+  }
+  _fillPersonSelect('ownerFilter',     _salesPersons, 'All Persons');
+  _fillPersonSelect('actPersonFilter', _salesPersons, 'All Persons');
+  _fillPersonSelect('pf_sales_owner',  _salesPersons, 'Select…');
+  _fillPersonSelect('af_person',       _salesPersons, 'Select…');
+  _fillPersonSelect('acOwner',         _salesPersons, null);
+  _fillPersonSelect('iq_owner',        _salesPersons, null);
 }

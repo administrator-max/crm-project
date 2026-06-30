@@ -235,6 +235,15 @@ app.delete('/api/users/:email', requireAdmin, async (req, res) => {
   } catch (e) { fail(res, e); }
 });
 
+// Daftar sales person untuk dropdown — semua user kecuali observer.
+// Dapat dibaca semua user terautentikasi (dipakai filter & form).
+app.get('/api/sales-persons', requireAuth, async (req, res) => {
+  try {
+    const r = await pool.query("SELECT DISTINCT name FROM app_users WHERE role <> 'observer' ORDER BY name");
+    ok(res, r.rows.map(function (x) { return x.name; }));
+  } catch (e) { fail(res, e); }
+});
+
 // ─── AUDIT LOG READ ───────────────────────────────────────────
 app.get('/api/audit-log', requireAdmin, async (req, res) => {
   try {

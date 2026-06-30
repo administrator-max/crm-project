@@ -279,9 +279,6 @@
         </select>
         <select class="fsel" id="ownerFilter" onchange="filterPipeline()">
           <option value="">All Persons</option>
-          <option value="Jordan">Jordan</option>
-          <option value="Irma">Irma</option>
-          <option value="Robin">Robin</option>
         </select>
       </div>
       <div class="tscroll">
@@ -347,9 +344,6 @@
     <div class="sw" style="flex:1;"><span class="si">🔍</span><input type="text" class="sbox" id="activitySearch" placeholder="Search company or notes…" oninput="filterActivities()"></div>
     <select class="fsel" id="actPersonFilter" onchange="filterActivities()">
       <option value="">All Persons</option>
-      <option value="Jordan">Jordan</option>
-      <option value="Irma">Irma</option>
-      <option value="Robin">Robin</option>
     </select>
     <select class="fsel" id="actExecFilter" onchange="filterActivities()">
       <option value="">All Execution</option>
@@ -412,11 +406,7 @@
         <!-- CRM: owner field -->
         <div class="form-group full" id="acCrmFields">
           <label class="form-label">Owner</label>
-          <select class="form-select" id="acOwner">
-            <option value="Jordan">Jordan</option>
-            <option value="Irma">Irma</option>
-            <option value="Robin">Robin</option>
-          </select>
+          <select class="form-select" id="acOwner"></select>
         </div>
         <!-- Supplier: type field -->
         <div class="form-group full" id="acSupplierFields" style="display:none;">
@@ -550,7 +540,7 @@
       <div class="form-grid">
         <div class="form-group"><label class="form-label">Date *</label><input type="date" class="form-input" id="pf_date" required></div>
         <div class="form-group"><label class="form-label">Sales Person *</label>
-          <select class="form-select" id="pf_sales_owner" required><option value="">Select…</option><option value="Jordan">Jordan</option><option value="Irma">Irma</option><option value="Robin">Robin</option></select>
+          <select class="form-select" id="pf_sales_owner" required><option value="">Select…</option></select>
         </div>
         <div class="form-group full"><label class="form-label">Customer *</label><input type="text" class="form-input" id="pf_customer" required></div>
         <div class="form-group"><label class="form-label">Location</label><input type="text" class="form-input" id="pf_location"></div>
@@ -650,9 +640,6 @@
         <div class="form-group"><label class="form-label">Sales Person</label>
           <select class="form-select" id="af_person" required>
             <option value="">Select…</option>
-            <option value="Jordan">Jordan</option>
-            <option value="Irma">Irma</option>
-            <option value="Robin">Robin</option>
           </select>
         </div>
         <div class="form-group"><label class="form-label">Execution</label>
@@ -698,11 +685,7 @@
         </div>
         <div class="form-group">
           <label class="form-label">Owner *</label>
-          <select class="form-select" id="iq_owner" required>
-            <option value="Jordan">Jordan</option>
-            <option value="Irma">Irma</option>
-            <option value="Robin">Robin</option>
-          </select>
+          <select class="form-select" id="iq_owner" required></select>
         </div>
         <div class="form-group">
           <label class="form-label">Status</label>
