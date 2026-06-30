@@ -10,9 +10,14 @@ const path    = require('path');
 const crypto  = require('crypto');
 
 // ─── USERS (hardcoded) ────────────────────────────────────────
+// role: 'admin'    → akses penuh + endpoint admin (mis. audit-log)
+// role: 'user'     → bisa lihat & ubah data (default bila role tak diset)
+// role: 'observer' → read-only; SEMUA operasi tulis (POST/PUT/PATCH/DELETE) ditolak
 const USERS = {
-  'irma.chairani@selarasprima.com':   { password: '2509', name: 'Irma',   display: 'Irma',   role: 'admin' },
-  'angely.setiawan@gunungprisma.com': { password: '2511', name: 'Angely', display: 'Angely', role: 'admin' },
+  'irma.chairani@selarasprima.com':    { password: '2509', name: 'Irma',          display: 'Irma',          role: 'admin'    },
+  'angely.setiawan@gunungprisma.com':  { password: '2511', name: 'Angely',        display: 'Angely',        role: 'admin'    },
+  'jessica.nathania@gunungprisma.com': { password: '2401', name: 'Jessica',       display: 'Jessica',       role: 'observer' },
+  'administrator@gunungcapital.com':   { password: '1234', name: 'Administrator',  display: 'Administrator', role: 'admin'    },
 };
 
 // Session store — persist ke file agar tidak hilang saat server restart
@@ -109,6 +114,21 @@ app.use(express.static(path.join(__dirname, 'public'), { etag: false, setHeaders
 const ok   = (res, data) => res.json(data);
 const fail = (res, e)    => res.status(500).json({ error: e.message });
 
+// ─── OBSERVER GUARD — role 'observer' bersifat read-only ──────
+// Menolak SEMUA operasi tulis (POST/PUT/PATCH/DELETE) ke /api,
+// kecuali endpoint auth (login/logout). Berlaku menyeluruh, tidak
+// bergantung pada apakah masing-masing route memakai requireAuth.
+app.use((req, res, next) => {
+  if (!['POST','PUT','PATCH','DELETE'].includes(req.method)) return next();
+  if (!req.path.startsWith('/api/'))      return next();  // hanya jaga API
+  if (req.path.startsWith('/api/auth/'))  return next();  // login/logout boleh
+  const user = getUser(req);
+  if (user && user.role === 'observer') {
+    process.stderr.write(`[OBSERVER-BLOCK] ${req.method} ${req.originalUrl} user=${user.name}\n`);
+    return res.status(403).json({ error: 'Akun observer bersifat read-only — tidak dapat mengubah data.' });
+  }
+  next();
+});
 
 // ─── AUTH ─────────────────────────────────────────────────────
 app.post('/api/auth/login', async (req, res) => {

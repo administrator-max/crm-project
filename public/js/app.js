@@ -1345,7 +1345,7 @@ function openAddActivityForCompany(company) {
   setTimeout(function() {
     var u = JSON.parse(localStorage.getItem('crm_user') || '{}');
     var personName = u.name || u.display || '';
-    var isAdmin = (personName === 'Jordan');
+    var isAdmin = (u.role === 'admin');  // admin boleh pilih sales person lain
     $('af_activity_id').value = '';
     $('af_company').value     = company;
     var sel = $('af_person');
@@ -1375,7 +1375,7 @@ function openEditActivity(id) {
   txt('af_company_label',   '🏢 ' + (r.customer_visited||'—'));
   $('af_date').value        = fmtDate(r.activity_date);
   var u_edit = JSON.parse(localStorage.getItem('crm_user') || '{}');
-  var isAdminEdit = ((u_edit.name || u_edit.display) === 'Jordan');
+  var isAdminEdit = (u_edit.role === 'admin');  // admin boleh ubah sales person
   var sel_e = $('af_person');
   if (sel_e) {
     sel_e.value    = r.sales_person || '';

@@ -101,7 +101,7 @@
       const data = await r.json();
       if (!r.ok) { showErr(data.error || 'Login gagal.'); return; }
       localStorage.setItem('crm_token', data.token);
-      localStorage.setItem('crm_user', JSON.stringify({ name: data.name, display: data.display, email: data.email }));
+      localStorage.setItem('crm_user', JSON.stringify({ name: data.name, display: data.display, email: data.email, role: data.role }));
       location.replace('/');
     } catch(e) {
       showErr('Tidak dapat terhubung ke server. Coba lagi.');

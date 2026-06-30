@@ -817,12 +817,33 @@
   var token = localStorage.getItem('crm_token');
   if (!token) { location.replace('/login.html'); return; }
   fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + token } })
-    .then(function(r) { if (!r.ok) { localStorage.removeItem('crm_token'); location.replace('/login.html'); } })
+    .then(function(r) { if (!r.ok) { localStorage.removeItem('crm_token'); location.replace('/login.html'); return null; } return r.json(); })
+    .then(function(me) {
+      if (!me) return;
+      // Sinkronkan role otoritatif dari server ke localStorage + UI
+      var cu = JSON.parse(localStorage.getItem('crm_user') || '{}');
+      cu.role = me.role; cu.name = me.name; cu.display = me.display; cu.email = me.email;
+      localStorage.setItem('crm_user', JSON.stringify(cu));
+      if (me.role === 'observer') applyObserverMode();
+    })
     .catch(function() { location.replace('/login.html'); });
   var u = JSON.parse(localStorage.getItem('crm_user') || '{}');
   var el = document.getElementById('userBadgeName');
   if (el && u.display) el.textContent = '👤 ' + u.display;
+  if (u.role === 'observer') applyObserverMode();  // tampil cepat dari cache
 })();
+
+// Mode observer: read-only. Tampilkan banner + tandai <body> (server tetap penjamin utama).
+function applyObserverMode() {
+  document.body.classList.add('role-observer');
+  if (document.getElementById('observerBanner')) return;
+  var b = document.createElement('div');
+  b.id = 'observerBanner';
+  b.textContent = '👁️ Mode Observer — akses hanya-baca. Perubahan data dinonaktifkan.';
+  b.style.cssText = 'position:sticky;top:0;z-index:9999;background:#E8A020;color:#1b1b1b;'
+    + 'font-size:13px;font-weight:600;text-align:center;padding:7px 12px;letter-spacing:.2px;';
+  document.body.insertBefore(b, document.body.firstChild);
+}
 
 function doLogout() {
   var token = localStorage.getItem('crm_token');
