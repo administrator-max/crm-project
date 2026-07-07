@@ -11,11 +11,13 @@
     "dev": "nodemon server.js",
     "seed": "node db/seed.js",
     "setup": "node db/migrate.js && node db/seed.js",
-    "fix": "node db/migrate_fix.js"
+    "fix": "node db/migrate_fix.js",
+    "setup-sheet": "node scripts/setup_sheet_db.js"
   },
   "dependencies": {
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "googleapis": "^173.0.0",
     "pg": "^8.12.0"
   },
   "devDependencies": {

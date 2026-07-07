@@ -10,12 +10,24 @@
 ## APA INI
 
 Aplikasi web **CRM Intelligence Dashboard** untuk Gunung Prisma (sektor wear-resistant
-steel plate / WRP). Single-page app + REST API + PostgreSQL (Neon, ap-southeast-1).
+steel plate / WRP). Single-page app + REST API.
 
-- **Backend**: Node.js + Express (`server.js`, satu file, ~1300 baris)
-- **Database**: PostgreSQL via `pg` Pool (Neon, SSL)
+- **Backend**: Node.js + Express (`server.js`).
+- **Database**: **Google Sheets** (spreadsheet `1h0XsXsOH7kFhEKNVL4YCBJsdqd-wLDpigOhq0KrEtIQ`)
+  via Data Access Layer `db/sheetsdb.js` + skema `db/sheetSchema.js`. (Sejak 2026-07-07 —
+  re-platform dari PostgreSQL/Neon. Lihat `logs/2026-07-07_log.md`.)
 - **Frontend**: static SPA di `public/` (vanilla JS, tanpa framework/bundler)
 - **Deploy**: `Procfile` → `web: node server.js` (Heroku-style / Railway)
+
+> ⚠️ **Backend sekarang = Google Sheets, bukan Postgres.** Kode Postgres lama disimpan di
+> `server_pg.js.backup` (rollback: `cp server_pg.js.backup server.js`). Neon masih ada tapi
+> hanya sumber untuk script migrasi data. Sheet **wajib** di-share (Editor) ke service account
+> `crm-project-bot@eagle1-492706.iam.gserviceaccount.com`.
+>
+> **Aturan Sheets (WAJIB):** jangan pernah menulis kolom generated (`cogs`, `revenue`, `margin`,
+> `margin_pct`, `total_ow_mt`, `est_wrp_volume_mt`, `est_annual_demand_t`) — diisi formula per-baris
+> oleh Sheet. Skema kanonik = `db/sheetSchema.js` (urutan kolom mirror Postgres). Tambah/ubah kolom →
+> update `db/sheetSchema.js` lalu `npm run setup-sheet`.
 
 ---
 
@@ -29,12 +41,15 @@ crm_project/
 ├── Procfile               # web: node server.js
 ├── .env                   # kredensial (PGHOST/PGDATABASE/PGUSER/PGPASSWORD, PORT) — JANGAN commit
 ├── .sessions.json         # session token store (persist saat restart) — JANGAN commit
+├── server_pg.js.backup    # backend Postgres LAMA (rollback point) — JANGAN diedit
 ├── db/
-│   ├── schema.sql         # DDL lengkap semua tabel (sumber kebenaran skema)
-│   ├── seed.js            # isi data awal tabel seed (npm run seed)
-│   ├── migrate.js         # migration dasar
-│   ├── migrate_fix.js     # perbaikan skema (npm run fix)
-│   ├── migrate_*.js       # migration tambahan (auth, attachment, crm_columns, supplier_list)
+│   ├── sheetSchema.js     # ⭐ SUMBER KEBENARAN skema Sheet (kolom + formula generated)
+│   ├── sheetsdb.js        # ⭐ Data Access Layer Google Sheets (dipakai server.js)
+│   ├── schema.sql         # DDL Postgres LAMA (historis; skema kini di sheetSchema.js)
+│   ├── seed.js, migrate*.js  # tooling Postgres LAMA (untuk migrasi data saja)
+├── scripts/
+│   ├── setup_sheet_db.js  # buat/refresh struktur tab Sheet (npm run setup-sheet)
+│   └── migrate_data_to_sheet.js  # salin data Neon → Sheet (read-only ke Neon)
 └── public/
     ├── index.html         # SPA shell + 6 tab halaman
     ├── login.html         # halaman login
@@ -58,6 +73,15 @@ crm_project/
 ---
 
 ## ARSITEKTUR BACKEND (`server.js`)
+
+> **Data layer:** semua route memanggil `db` dari `db/sheetsdb.js` (BUKAN `pool.query`).
+> `sheetsdb` = cache per-tab + invalidasi saat tulis (realtime), `loadMany()` batchGet multi-tab
+> (hemat kuota 60 read/min/user), retry backoff pada 429/5xx, CRUD sadar kolom generated (formula
+> per-baris), id serial via tab `_meta`. Agregasi (pipeline summary, crm accounts, market overview)
+> dihitung di JS dari `db.all(table)` — tabel kecil (ratusan baris). Skema/urutan kolom kanonik =
+> `db/sheetSchema.js`. `startup` memanggil `db.init()` (auth service account), server tetap listen
+> walau init gagal (cek log). **Tidak ada lagi `ensureSchema()`/auto-migration** — struktur Sheet
+> dikelola `npm run setup-sheet`.
 
 Urutan dalam file:
 1. **Users** — sumber kebenaran = tabel DB `app_users` (email, password, name, display, role).
@@ -105,15 +129,23 @@ node check_server.js   # smoke test struktur server.js
 
 ## ENVIRONMENT
 
-Dibaca dari `.env` (via dotenv). **Tidak ada hardcode kredensial DB.**
+Dibaca dari `.env` (via dotenv). **Tidak ada hardcode kredensial.**
+
+**Server (backend Sheets):**
 
 | Var | Fungsi |
 |---|---|
-| `PGHOST` `PGDATABASE` `PGUSER` `PGPASSWORD` | koneksi Neon Postgres (port 5432, SSL) |
+| `SHEET_ID` | ID spreadsheet (default sudah di kode) |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | **isi** JSON service account (untuk Heroku/Vercel) — ATAU |
+| `SHEET_SA_JSON` / `GOOGLE_APPLICATION_CREDENTIALS` | **path** file JSON (lokal/dev) |
+| `SHEET_CACHE_TTL_MS` | TTL cache baca (default 3000; kecilkan → lebih realtime, lebih banyak call) |
 | `PORT` | port HTTP (default 3000) |
 
-⚠️ User login app disimpan di tabel DB `app_users` (di-seed sekali dari `SEED_USERS` di
-`server.js`). Dikelola via UI admin (⚙️). Bukan di env. Password masih plaintext.
+**Hanya untuk script migrasi data** (`scripts/migrate_data_to_sheet.js`, read-only ke Neon):
+`PGHOST` `PGDATABASE` `PGUSER` `PGPASSWORD`.
+
+⚠️ User login app disimpan di tab Sheet `app_users` (di-seed dari data lama; fallback `SEED_USERS`
+di `server.js` bila Sheet error). Dikelola via UI admin (⚙️). Password masih plaintext.
 
 ---
 
